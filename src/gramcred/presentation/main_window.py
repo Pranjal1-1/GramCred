@@ -1,0 +1,200 @@
+"""GramCred main window — the application shell.
+
+Assembles sidebar, top bar, content area, and status bar
+into the main application window with keyboard shortcuts
+and theme management.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+import structlog
+
+from gramcred.infrastructure.config import AppConfig
+from gramcred.presentation.design_system.components.sidebar import Sidebar
+from gramcred.presentation.design_system.components.status_bar import StatusBar
+from gramcred.presentation.design_system.components.top_bar import TopBar
+from gramcred.presentation.design_system.theme import ThemeEngine, ThemeMode
+from gramcred.presentation.pages.dashboard import DashboardPage
+
+logger = structlog.get_logger("gramcred.ui")
+
+
+class PlaceholderPage(QWidget):
+    """Temporary placeholder for pages not yet implemented."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        from gramcred.presentation.design_system.components.empty_state import EmptyState
+        from gramcred.presentation.design_system.components.page_header import PageHeader
+        from gramcred.presentation.design_system.tokens import SPACING
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACING.xl, SPACING.lg, SPACING.xl, SPACING.lg)
+
+        header = PageHeader(title=title, subtitle="Coming soon")
+        layout.addWidget(header)
+
+        empty = EmptyState(
+            icon_char="\u2692",
+            title=f"{title}",
+            message="This section is under development and will be available in a future milestone.",
+        )
+        layout.addWidget(empty, 1)
+
+
+class MainWindow(QMainWindow):
+    """GramCred main application window.
+
+    Layout:
+    ┌──────────┬──────────────────────────────────┐
+    │          │  TopBar                          │
+    │  Sidebar ├──────────────────────────────────┤
+    │          │  Content (QStackedWidget)         │
+    │          │                                  │
+    │          ├──────────────────────────────────┤
+    │          │  StatusBar                       │
+    └──────────┴──────────────────────────────────┘
+    """
+
+    # Page registry — maps nav keys to QStackedWidget indices
+    _page_indices: dict[str, int]
+
+    def __init__(self, config: AppConfig, theme: ThemeEngine) -> None:
+        super().__init__()
+        self._config = config
+        self._theme = theme
+        self._page_indices = {}
+
+        self._configure_window()
+        self._build_layout()
+        self._register_pages()
+        self._connect_signals()
+        self._setup_shortcuts()
+
+        # Apply theme
+        self._theme.apply_to_app(None)  # type: ignore[arg-type]
+        self._on_theme_changed(self._theme.palette)
+
+        logger.info("main_window.initialized")
+
+    def _configure_window(self) -> None:
+        """Set window properties."""
+        self.setWindowTitle("GramCred — Financial Intelligence")
+        self.setMinimumSize(QSize(960, 640))
+        self.resize(
+            self._config.ui.window_width,
+            self._config.ui.window_height,
+        )
+
+    def _build_layout(self) -> None:
+        """Build the main window layout."""
+        # Central widget
+        central = QWidget()
+        central.setObjectName("CentralContent")
+        self.setCentralWidget(central)
+
+        # Outer layout: sidebar + right column
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Sidebar
+        self._sidebar = Sidebar()
+        outer.addWidget(self._sidebar)
+
+        # Right column: top bar + content + status bar
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+
+        self._top_bar = TopBar()
+        right.addWidget(self._top_bar)
+
+        self._content_stack = QStackedWidget()
+        self._content_stack.setObjectName("ContentStack")
+        right.addWidget(self._content_stack, 1)
+
+        self._status_bar = StatusBar()
+        right.addWidget(self._status_bar)
+
+        outer.addLayout(right, 1)
+
+    def _register_pages(self) -> None:
+        """Register all available pages."""
+        pages: dict[str, QWidget] = {
+            "dashboard": DashboardPage(),
+            "enterprises": PlaceholderPage("Enterprises"),
+            "financials": PlaceholderPage("Financials"),
+            "forecasting": PlaceholderPage("Forecasting"),
+            "risk": PlaceholderPage("Risk"),
+            "analytics": PlaceholderPage("Analytics"),
+            "reports": PlaceholderPage("Reports"),
+            "documents": PlaceholderPage("Documents"),
+            "knowledge": PlaceholderPage("Knowledge Base"),
+            "ai": PlaceholderPage("AI Assistant"),
+            "admin": PlaceholderPage("Administration"),
+            "settings": PlaceholderPage("Settings"),
+        }
+
+        for key, page in pages.items():
+            idx = self._content_stack.addWidget(page)
+            self._page_indices[key] = idx
+
+        # Show dashboard by default
+        self._navigate_to("dashboard")
+
+    def _connect_signals(self) -> None:
+        """Wire up component signals."""
+        self._sidebar.navigation_requested.connect(self._navigate_to)
+        self._top_bar.theme_toggle_requested.connect(self._toggle_theme)
+        self._theme.theme_changed.connect(self._on_theme_changed)
+
+    def _setup_shortcuts(self) -> None:
+        """Register keyboard shortcuts."""
+        # Theme toggle: Ctrl+Shift+T
+        theme_action = QAction("Toggle Theme", self)
+        theme_action.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        theme_action.triggered.connect(self._toggle_theme)
+        self.addAction(theme_action)
+
+        # Search: Ctrl+K
+        search_action = QAction("Search", self)
+        search_action.setShortcut(QKeySequence("Ctrl+K"))
+        search_action.triggered.connect(self._top_bar.search_requested.emit)
+        self.addAction(search_action)
+
+        # Quick nav: Ctrl+1 through Ctrl+9
+        nav_keys = ["dashboard", "enterprises", "financials", "forecasting",
+                     "risk", "analytics", "reports", "documents", "admin"]
+        for i, key in enumerate(nav_keys[:9], 1):
+            action = QAction(f"Nav {key}", self)
+            action.setShortcut(QKeySequence(f"Ctrl+{i}"))
+            action.triggered.connect(lambda checked=False, k=key: self._navigate_to(k))
+            self.addAction(action)
+
+    def _navigate_to(self, key: str) -> None:
+        """Navigate to a page by key."""
+        if key in self._page_indices:
+            self._content_stack.setCurrentIndex(self._page_indices[key])
+            self._sidebar.set_active(key)
+            self._top_bar.set_context(key.replace("_", " ").title())
+            logger.info("navigation", page=key)
+
+    def _toggle_theme(self) -> None:
+        """Toggle between light and dark theme."""
+        self._theme.toggle()
+        logger.info("theme.toggled", mode=self._theme.mode.value)
+
+    def _on_theme_changed(self, palette: object) -> None:
+        """Handle theme change — update UI elements."""
+        self._top_bar.set_theme_icon(self._theme.is_dark)

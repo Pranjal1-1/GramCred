@@ -187,6 +187,19 @@ Decision:
 - Store observations idempotently in Migration v6 using unique natural keys (`INSERT OR IGNORE`).
 - Fingerprint every generated monthly `FeatureDataset` with a canonical sorted-JSON SHA-256 hash (`content_sha256`) to guarantee reproducibility.
 
+## ADR-018 — Stage 8 forecasting port, provenance, and baseline model
+
+Status: Accepted
+
+Context:
+Stage 8 implements reproducible forecasting (FR-009) behind pluggable interfaces so Prophet/SARIMA can be added later without coupling domain/application code to heavy ML libraries.
+
+Decision:
+- Define `ForecastModel` and `ForecastRepository` ports with Migration v7 (`forecast_runs`, `forecasts`).
+- Ship `MovingAverageForecastModel` as the zero-dependency offline baseline producing horizon points with residual-std uncertainty bands (`lower_bound_minor` / `upper_bound_minor`).
+- Evaluate forecasts via strict time-aware holdout backtesting (`evaluate_backtest`) with MAE, RMSE, and MAPE.
+- Record `dataset_id`, `dataset_sha256`, `model_name`, `model_version`, and advisory `data_quality_note` on every run (ADR-007).
+
 ---
 
 Add new ADRs as the project evolves.

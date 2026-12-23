@@ -555,6 +555,55 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS weather_observations",
         ),
     ),
+    Migration(
+        version=7,
+        description="Stage 8 forecasting — forecast runs with provenance and horizon points",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS forecast_runs (
+                id                TEXT PRIMARY KEY,
+                enterprise_id     TEXT NOT NULL,
+                dataset_id        TEXT NOT NULL,
+                dataset_sha256    TEXT NOT NULL,
+                model_name        TEXT NOT NULL,
+                model_version     TEXT NOT NULL,
+                horizon_months    INTEGER NOT NULL,
+                data_quality_note TEXT NOT NULL DEFAULT '',
+                metrics_json      TEXT,
+                metadata_json     TEXT NOT NULL DEFAULT '{}',
+                created_by        TEXT NOT NULL,
+                created_at        TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_forecast_runs_ent
+                ON forecast_runs (enterprise_id, created_at DESC)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS forecasts (
+                id                   TEXT PRIMARY KEY,
+                run_id               TEXT NOT NULL,
+                period               TEXT NOT NULL,
+                horizon_step         INTEGER NOT NULL,
+                point_estimate_minor INTEGER NOT NULL,
+                lower_bound_minor    INTEGER NOT NULL,
+                upper_bound_minor    INTEGER NOT NULL,
+                FOREIGN KEY (run_id) REFERENCES forecast_runs (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_forecasts_run_step
+                ON forecasts (run_id, horizon_step ASC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_forecasts_run_step",
+            "DROP TABLE IF EXISTS forecasts",
+            "DROP INDEX IF EXISTS idx_forecast_runs_ent",
+            "DROP TABLE IF EXISTS forecast_runs",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

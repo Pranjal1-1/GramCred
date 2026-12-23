@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import structlog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -29,6 +31,7 @@ from PySide6.QtWidgets import (
 from gramcred.domain.entities.financial import (
     AccountType,
     FinancialError,
+    Transaction,
     TransactionType,
     minor_to_decimal,
 )
@@ -36,6 +39,8 @@ from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
 from gramcred.presentation.design_system.tokens import SPACING
+
+logger = structlog.get_logger("gramcred.ui.financials")
 
 if TYPE_CHECKING:
     from gramcred.domain.entities.identity import AuthenticatedContext
@@ -58,6 +63,7 @@ class _TransactionDialog(QDialog):
         self._actor = actor
         self._enterprise_id = enterprise_id
         self._account_id = account_id
+        self.saved_transaction: Transaction | None = None
         self.setWindowTitle("Record Transaction")
         self.setMinimumWidth(420)
 
@@ -65,7 +71,8 @@ class _TransactionDialog(QDialog):
         form = QFormLayout()
         self._type_combo = QComboBox()
         for t in (TransactionType.INCOME, TransactionType.EXPENSE, TransactionType.TRANSFER):
-            self._type_combo.addItem(t.value.title(), t)
+            # Store string value explicitly; PySide6 marshals StrEnum through QVariant as str.
+            self._type_combo.addItem(t.value.title(), t.value)
         form.addRow("Type", self._type_combo)
 
         self._amount_edit = QLineEdit()
@@ -95,9 +102,14 @@ class _TransactionDialog(QDialog):
         layout.addLayout(row)
 
     def _save(self) -> None:
-        tx_type = self._type_combo.currentData()
+        raw_type = self._type_combo.currentData()
         try:
-            self._services.financials.record_transaction(
+            tx_type = (
+                raw_type
+                if isinstance(raw_type, TransactionType)
+                else TransactionType(str(raw_type))
+            )
+            tx = self._services.financials.record_transaction(
                 self._actor,
                 enterprise_id=self._enterprise_id,
                 account_id=self._account_id,
@@ -110,6 +122,25 @@ class _TransactionDialog(QDialog):
         except (ValueError, FinancialError, AuthorizationError) as exc:
             QMessageBox.warning(self, "Transaction Error", str(exc))
             return
+        except sqlite3.Error as exc:
+            logger.exception("financials.record_transaction_db_error")
+            QMessageBox.critical(
+                self,
+                "Database Error",
+                f"Could not save transaction due to a database error:\n{exc}",
+            )
+            return
+        except Exception:
+            logger.exception("financials.record_transaction_unexpected_error")
+            QMessageBox.critical(
+                self,
+                "Transaction Error",
+                "An unexpected error occurred while saving the transaction. "
+                "Your entered values have been preserved.",
+            )
+            return
+
+        self.saved_transaction = tx
         self.accept()
 
 
@@ -356,8 +387,15 @@ class FinancialsPage(QWidget):
         else:
             account_id = accounts[0].id
         dlg = _TransactionDialog(self._services, self._actor, ent_id, account_id, parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.saved_transaction is not None:
+            saved = dlg.saved_transaction
             self._reload_ledger()
+            QMessageBox.information(
+                self,
+                "Transaction Saved",
+                f"Saved {saved.tx_type.value.title()} entry of "
+                f"{saved.currency} {minor_to_decimal(saved.amount_minor):,.2f}.",
+            )
 
     def _open_csv_dialog(self) -> None:
         if self._services is None or self._actor is None:

@@ -190,6 +190,8 @@ class FinancialService:
     ) -> Transaction:
         """Append a new immutable ledger transaction."""
         self._require_permission(actor, Permission.FINANCIAL_WRITE)
+        if not isinstance(tx_type, TransactionType):
+            tx_type = TransactionType(str(tx_type))
         if tx_type in {TransactionType.REVERSAL, TransactionType.CORRECTION}:
             raise ValueError("Use reverse_transaction() or correct_transaction() for adjustments")
 

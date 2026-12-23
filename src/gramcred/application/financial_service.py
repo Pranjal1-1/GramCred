@@ -161,6 +161,17 @@ class FinancialService:
         self._require_permission(actor, Permission.FINANCIAL_READ)
         return self._account_repo.list_for_enterprise(enterprise_id)
 
+    def list_transactions(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_id: str,
+        *,
+        limit: int = 200,
+    ) -> list[Transaction]:
+        """List ledger transactions for an enterprise with RBAC enforcement."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.list_for_enterprise(enterprise_id, limit=limit)
+
     def record_transaction(
         self,
         actor: AuthenticatedContext,

@@ -23,14 +23,20 @@ from PySide6.QtWidgets import (
 from gramcred.presentation.design_system.components.sidebar import Sidebar
 from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
+from gramcred.presentation.pages.admin import AdminPage
 from gramcred.presentation.pages.dashboard import DashboardPage
 from gramcred.presentation.pages.enterprises import EnterprisesPage
+from gramcred.presentation.pages.financials import FinancialsPage
+from gramcred.presentation.pages.forecasting import ForecastingPage
+from gramcred.presentation.pages.reports import ReportsPage
+from gramcred.presentation.pages.risk import RiskPage
 
 if TYPE_CHECKING:
     from gramcred.application.enterprise_service import EnterpriseService
     from gramcred.domain.entities.identity import AuthenticatedContext
     from gramcred.infrastructure.config import AppConfig
     from gramcred.presentation.design_system.theme import ThemeEngine
+    from gramcred.presentation.services import AppServices
 
 logger = structlog.get_logger("gramcred.ui")
 
@@ -157,18 +163,23 @@ class MainWindow(QMainWindow):
             service=self._enterprise_service,
             actor=self._actor,
         )
+        self._financials_page = FinancialsPage()
+        self._forecasting_page = ForecastingPage()
+        self._risk_page = RiskPage()
+        self._reports_page = ReportsPage()
+        self._admin_page = AdminPage()
         pages: dict[str, QWidget] = {
             "dashboard": self._dashboard_page,
             "enterprises": self._enterprises_page,
-            "financials": PlaceholderPage("Financials"),
-            "forecasting": PlaceholderPage("Forecasting"),
-            "risk": PlaceholderPage("Risk"),
+            "financials": self._financials_page,
+            "forecasting": self._forecasting_page,
+            "risk": self._risk_page,
             "analytics": PlaceholderPage("Analytics"),
-            "reports": PlaceholderPage("Reports"),
+            "reports": self._reports_page,
             "documents": PlaceholderPage("Documents"),
             "knowledge": PlaceholderPage("Knowledge Base"),
             "ai": PlaceholderPage("AI Assistant"),
-            "admin": PlaceholderPage("Administration"),
+            "admin": self._admin_page,
             "settings": PlaceholderPage("Settings"),
         }
 
@@ -229,6 +240,18 @@ class MainWindow(QMainWindow):
     def set_database_status(self, ok: bool, message: str = "") -> None:
         """Update the database health indicator in the status bar."""
         self._status_bar.set_database_status(ok, message)
+
+    def bind_services(self, services: AppServices, actor: AuthenticatedContext) -> None:
+        """Attach authenticated live application services to all wired pages."""
+        self._enterprise_service = services.enterprises
+        self._actor = actor
+        self._dashboard_page.bind(services, actor)
+        self._enterprises_page.set_context(services.enterprises, actor)
+        self._financials_page.bind(services, actor)
+        self._forecasting_page.bind(services, actor)
+        self._risk_page.bind(services, actor)
+        self._reports_page.bind(services, actor)
+        self._admin_page.bind(services, actor)
 
     def _toggle_theme(self) -> None:
         """Toggle between light and dark theme."""

@@ -269,6 +269,19 @@ Decision:
 Consequences:
 Confidentiality at rest is genuinely verified for closed databases, backups, document blobs, and sync payloads without custom crypto or unapproved Python downgrades. In-memory plaintext exposure while running and permanent unrecoverability if both DPAPI profile and Recovery Key are lost are documented explicitly in `docs/25_DATA_AT_REST_ENCRYPTION.md`.
 
+## ADR-024 — Stage 13B full PySide6 UI wiring and Recovery Key onboarding gate
+
+Status: Accepted
+
+Context:
+Stage 13B connects all core backend stages (3–13A) into cohesive, design-token-driven PySide6 pages and dialogs without leaking SQL or secret handling into presentation code.
+
+Decision:
+- Bundle live application services behind `AppServices` and attach them cleanly via `MainWindow.bind_services(services, actor)`.
+- Implement `RecoveryKeyDialog` requiring explicit user acknowledgement before proceeding and `LoginDialog` supporting both sign-in and first-run Owner bootstrap.
+- Replace placeholder pages for `Dashboard`, `Financials`, `Forecasting`, `Risk`, `Reports`, and `Administration` (diagnostics, encrypted backups, sync conflict resolution).
+- Add RBAC-gated `FinancialService.list_transactions()` so `FinancialsPage` never touches private repository attributes.
+
 ---
 
 Add new ADRs as the project evolves.

@@ -381,6 +381,41 @@ QTabBar::tab:selected {{
     font-weight: {t.weight_medium};
 }}
 
+/* ── Metric Cards & Risk Badges ── */
+QFrame#MetricCard {{
+    background-color: {p.surface.hex()};
+    border: 1px solid {p.border_subtle.hex()};
+    border-radius: {r.lg}px;
+    padding: {s.md}px;
+}}
+
+QLabel#MetricLabel {{
+    color: {p.text_secondary.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_medium};
+}}
+
+QLabel#MetricValue {{
+    color: {p.text_primary.hex()};
+    font-size: {t.size_xl}px;
+    font-weight: {t.weight_semibold};
+}}
+
+QLabel#RiskLow {{
+    color: {p.risk_low.hex()};
+    font-weight: {t.weight_semibold};
+}}
+
+QLabel#RiskMedium {{
+    color: {p.risk_medium.hex()};
+    font-weight: {t.weight_semibold};
+}}
+
+QLabel#RiskHigh {{
+    color: {p.risk_high.hex()};
+    font-weight: {t.weight_semibold};
+}}
+
 /* ── Tooltips ── */
 QToolTip {{
     background-color: {p.surface_elevated.hex()};

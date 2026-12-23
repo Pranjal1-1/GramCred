@@ -157,6 +157,23 @@ Decision:
 Consequences:
 Stage 5 document blobs are **SHA-256 verified but not yet encrypted at rest** (`DocumentRecord.encrypted == False`) until envelope vault encryption is implemented and tested.
 
+## ADR-016 — Stage 6 minor-unit monetary arithmetic and append-only ledger
+
+Status: Accepted
+
+Context:
+Stage 6 implements accounts, transactions, loans, CSV imports, and data quality checks (FR-004, FR-005, FR-025) while upholding ADR-004 (financial history is never silently overwritten).
+
+Decision:
+- Represent all monetary values as exact `Decimal` in memory and integer minor units (`amount_minor`, scale=2) in SQLite; reject binary floats, NaN/Inf, and excess fractional digits.
+- Protect `transactions` with SQLite `BEFORE UPDATE` / `BEFORE DELETE` triggers (`transactions ledger is append-only`) and a unique partial index on non-empty `idempotency_key`.
+- Implement edits exclusively via `reverse_transaction()` (linked `reversal_of_id`, prevents double reversals) and `correct_transaction()` (atomic reversal + linked replacement).
+- Enforce `FINANCIAL_READ`, `FINANCIAL_WRITE`, `FINANCIAL_CORRECT`, and `FINANCIAL_IMPORT` RBAC permissions on every method.
+- Implement CSV import preview/commit using stdlib `csv` with SHA-256 row fingerprints for in-file and cross-import deduplication, plus non-destructive data-quality checks.
+
+Consequences:
+Eliminates floating-point rounding drift and silent financial history tampering. XLSX import support remains behind future parser adapters to avoid adding heavy dependencies before needed.
+
 ---
 
 Add new ADRs as the project evolves.

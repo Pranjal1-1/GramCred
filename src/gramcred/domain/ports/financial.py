@@ -1,0 +1,108 @@
+"""Domain ports for financial accounts, immutable ledger, loans, and imports."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+from gramcred.domain.ports import Repository
+
+if TYPE_CHECKING:
+    from gramcred.domain.entities.financial import (
+        FinancialAccount,
+        ImportJob,
+        ImportRowResult,
+        Loan,
+        Transaction,
+        TransactionType,
+    )
+
+
+class FinancialAccountRepository(Repository, ABC):
+    """Persistence port for financial accounts."""
+
+    @abstractmethod
+    def create(self, account: FinancialAccount) -> None:
+        ...
+
+    @abstractmethod
+    def get_by_id(self, account_id: str) -> FinancialAccount | None:
+        ...
+
+    @abstractmethod
+    def list_for_enterprise(self, enterprise_id: str) -> list[FinancialAccount]:
+        ...
+
+
+class TransactionRepository(Repository, ABC):
+    """Persistence port for immutable append-only ledger transactions."""
+
+    @abstractmethod
+    def append(self, tx: Transaction) -> None:
+        ...
+
+    @abstractmethod
+    def get_by_id(self, tx_id: str) -> Transaction | None:
+        ...
+
+    @abstractmethod
+    def get_by_idempotency_key(self, idempotency_key: str) -> Transaction | None:
+        ...
+
+    @abstractmethod
+    def get_reversal_for(self, tx_id: str) -> Transaction | None:
+        ...
+
+    @abstractmethod
+    def list_for_enterprise(
+        self,
+        enterprise_id: str,
+        *,
+        account_id: str | None = None,
+        tx_type: TransactionType | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> list[Transaction]:
+        ...
+
+
+class LoanRepository(Repository, ABC):
+    """Persistence port for enterprise loans."""
+
+    @abstractmethod
+    def create(self, loan: Loan) -> None:
+        ...
+
+    @abstractmethod
+    def get_by_id(self, loan_id: str) -> Loan | None:
+        ...
+
+    @abstractmethod
+    def list_for_enterprise(self, enterprise_id: str) -> list[Loan]:
+        ...
+
+    @abstractmethod
+    def update_status(self, loan_id: str, status: str) -> None:
+        ...
+
+
+class ImportJobRepository(Repository, ABC):
+    """Persistence port for import job history and row-level diagnostics."""
+
+    @abstractmethod
+    def save_job(self, job: ImportJob, rows: tuple[ImportRowResult, ...]) -> None:
+        ...
+
+    @abstractmethod
+    def list_jobs(self, enterprise_id: str, *, limit: int = 50) -> list[ImportJob]:
+        ...
+
+
+__all__ = [
+    "FinancialAccountRepository",
+    "ImportJobRepository",
+    "LoanRepository",
+    "TransactionRepository",
+]

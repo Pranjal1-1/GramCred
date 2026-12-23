@@ -344,6 +344,143 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS enterprises",
         ),
     ),
+    Migration(
+        version=5,
+        description="Stage 6 financials — accounts, append-only transactions, loans, imports",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS financial_accounts (
+                id                    TEXT PRIMARY KEY,
+                enterprise_id         TEXT NOT NULL,
+                name                  TEXT NOT NULL,
+                account_type          TEXT NOT NULL,
+                currency              TEXT NOT NULL DEFAULT 'INR',
+                opening_balance_minor INTEGER NOT NULL DEFAULT 0,
+                is_active             INTEGER NOT NULL DEFAULT 1,
+                created_at            TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_financial_accounts_ent
+                ON financial_accounts (enterprise_id)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS transactions (
+                id                      TEXT PRIMARY KEY,
+                enterprise_id           TEXT NOT NULL,
+                account_id              TEXT NOT NULL,
+                counterparty_account_id TEXT,
+                tx_type                 TEXT NOT NULL,
+                amount_minor            INTEGER NOT NULL,
+                currency                TEXT NOT NULL DEFAULT 'INR',
+                occurred_on             TEXT NOT NULL,
+                description             TEXT NOT NULL DEFAULT '',
+                category                TEXT NOT NULL DEFAULT '',
+                reference               TEXT NOT NULL DEFAULT '',
+                idempotency_key         TEXT NOT NULL DEFAULT '',
+                reversal_of_id          TEXT,
+                metadata_json           TEXT NOT NULL DEFAULT '{}',
+                created_by              TEXT NOT NULL,
+                created_at              TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE,
+                FOREIGN KEY (account_id) REFERENCES financial_accounts (id)
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_transactions_ent_date
+                ON transactions (enterprise_id, occurred_on DESC, created_at DESC)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_transactions_account
+                ON transactions (account_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_transactions_reversal_of
+                ON transactions (reversal_of_id)
+            """,
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_idempotency
+                ON transactions (idempotency_key)
+                WHERE idempotency_key != ''
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_transactions_no_update
+            BEFORE UPDATE ON transactions
+            BEGIN
+                SELECT RAISE(ABORT, 'transactions ledger is append-only');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_transactions_no_delete
+            BEFORE DELETE ON transactions
+            BEGIN
+                SELECT RAISE(ABORT, 'transactions ledger is append-only');
+            END
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS loans (
+                id                       TEXT PRIMARY KEY,
+                enterprise_id            TEXT NOT NULL,
+                account_id               TEXT NOT NULL,
+                lender_name              TEXT NOT NULL,
+                principal_minor          INTEGER NOT NULL,
+                annual_interest_rate_bps INTEGER NOT NULL,
+                currency                 TEXT NOT NULL DEFAULT 'INR',
+                disbursed_on             TEXT NOT NULL,
+                due_on                   TEXT NOT NULL,
+                status                   TEXT NOT NULL DEFAULT 'active',
+                created_at               TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE,
+                FOREIGN KEY (account_id) REFERENCES financial_accounts (id)
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_loans_enterprise
+                ON loans (enterprise_id)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS import_jobs (
+                id              TEXT PRIMARY KEY,
+                enterprise_id   TEXT NOT NULL,
+                source_name     TEXT NOT NULL,
+                total_rows      INTEGER NOT NULL,
+                imported_count  INTEGER NOT NULL,
+                duplicate_count INTEGER NOT NULL,
+                invalid_count   INTEGER NOT NULL,
+                imported_by     TEXT NOT NULL,
+                created_at      TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS import_rows (
+                id           TEXT PRIMARY KEY,
+                job_id       TEXT NOT NULL,
+                row_number   INTEGER NOT NULL,
+                status       TEXT NOT NULL,
+                amount_minor INTEGER NOT NULL DEFAULT 0,
+                error        TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY (job_id) REFERENCES import_jobs (id) ON DELETE CASCADE
+            )
+            """,
+        ),
+        down_statements=(
+            "DROP TABLE IF EXISTS import_rows",
+            "DROP TABLE IF EXISTS import_jobs",
+            "DROP INDEX IF EXISTS idx_loans_enterprise",
+            "DROP TABLE IF EXISTS loans",
+            "DROP TRIGGER IF EXISTS trg_transactions_no_delete",
+            "DROP TRIGGER IF EXISTS trg_transactions_no_update",
+            "DROP INDEX IF EXISTS idx_transactions_idempotency",
+            "DROP INDEX IF EXISTS idx_transactions_reversal_of",
+            "DROP INDEX IF EXISTS idx_transactions_account",
+            "DROP INDEX IF EXISTS idx_transactions_ent_date",
+            "DROP TABLE IF EXISTS transactions",
+            "DROP INDEX IF EXISTS idx_financial_accounts_ent",
+            "DROP TABLE IF EXISTS financial_accounts",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

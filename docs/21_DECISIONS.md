@@ -212,6 +212,17 @@ Decision:
 - Keep ML classifiers behind the pluggable `RiskClassifier` port (blending 60/40 rule/model when supplied).
 - Persist every assessment, factor, and advisory disclaimer in Migration v8 (`risk_assessments`) and audit every evaluation in `audit_events`.
 
+## ADR-020 — Stage 10 reproducible portfolio analytics and audited exports
+
+Status: Accepted
+
+Context:
+Stage 10 delivers portfolio analytics (FR-013), snapshot-reproducible reports (NFR-008), and safe exports (FR-014).
+
+Decision:
+- Persist immutable portfolio report snapshots in Migration v9 (`reports`) with canonical sorted-JSON SHA-256 checksums (`content_sha256`).
+- Enforce `REPORT_READ` / `REPORT_EXPORT` permissions and write atomic CSV/JSON exports strictly inside the configured export directory with audit trail entries (`report.exported`).
+
 ---
 
 Add new ADRs as the project evolves.

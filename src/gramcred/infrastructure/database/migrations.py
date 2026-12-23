@@ -635,6 +635,31 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS risk_assessments",
         ),
     ),
+    Migration(
+        version=9,
+        description="Stage 10 analytics and reporting — reproducible report snapshots",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS reports (
+                id             TEXT PRIMARY KEY,
+                report_type    TEXT NOT NULL,
+                title          TEXT NOT NULL,
+                content_sha256 TEXT NOT NULL,
+                payload_json   TEXT NOT NULL,
+                created_by     TEXT NOT NULL,
+                created_at     TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_reports_created_at
+                ON reports (created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_reports_created_at",
+            "DROP TABLE IF EXISTS reports",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

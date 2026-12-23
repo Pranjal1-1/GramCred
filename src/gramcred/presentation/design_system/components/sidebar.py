@@ -49,8 +49,8 @@ NAV_ITEMS: list[NavItem] = [
     NavItem(key="analytics", label="Analytics", icon_char="\u2261"),
     NavItem(key="reports", label="Reports", icon_char="\u2637"),
     NavItem(key="documents", label="Documents", icon_char="\u2750"),
-    NavItem(key="knowledge", label="Knowledge", icon_char="\u2609", future=True),
-    NavItem(key="ai", label="AI Assistant", icon_char="\u2604", future=True),
+    NavItem(key="knowledge", label="Knowledge", icon_char="\u2609"),
+    NavItem(key="ai", label="AI Assistant", icon_char="\u2604"),
     NavItem(key="admin", label="Administration", icon_char="\u2699"),
     NavItem(key="settings", label="Settings", icon_char="\u2638"),
 ]

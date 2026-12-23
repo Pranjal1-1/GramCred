@@ -6,17 +6,21 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from gramcred.application.ai_service import AiAssistantService
 from gramcred.application.analytics_service import AnalyticsService
 from gramcred.application.auth_service import AuthService
 from gramcred.application.enterprise_service import EnterpriseService
 from gramcred.application.financial_service import FinancialService
 from gramcred.application.forecasting_service import ForecastingService
+from gramcred.application.knowledge_service import KnowledgeService
 from gramcred.application.pipeline_service import DataPipelineService
 from gramcred.application.risk_service import RiskService
 from gramcred.application.sync_service import SyncService
 from gramcred.domain.entities.financial import AccountType, TransactionType
 from gramcred.domain.entities.identity import Role
+from gramcred.infrastructure.ai import build_default_provider_registry
 from gramcred.infrastructure.backup import EncryptedBackupService
+from gramcred.infrastructure.database.ai_repositories import SqliteAiConversationRepository
 from gramcred.infrastructure.database.engine import initialize_schema
 from gramcred.infrastructure.database.enterprise_repositories import (
     SqliteAssignmentRepository,
@@ -157,6 +161,18 @@ class TestStage13BUiIntegration:
             audit_logger=audit,
         )
         backups = EncryptedBackupService(db_connection, tmp_path / "backups", km, audit_logger=audit)
+        knowledge = KnowledgeService()
+        ai = AiAssistantService(
+            conn=db_connection,
+            provider_registry=build_default_provider_registry(),
+            conversation_repo=SqliteAiConversationRepository(db_connection),
+            knowledge_service=knowledge,
+            enterprise_service=ent_svc,
+            financial_service=fin,
+            forecasting_service=forecasting,
+            risk_service=risk,
+            audit_logger=audit,
+        )
 
         services = AppServices(
             conn=db_connection,
@@ -170,6 +186,8 @@ class TestStage13BUiIntegration:
             analytics=analytics,
             sync=sync,
             backups=backups,
+            knowledge=knowledge,
+            ai=ai,
             key_manager=km,
         )
 

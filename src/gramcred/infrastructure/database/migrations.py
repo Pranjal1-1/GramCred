@@ -713,6 +713,55 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS sync_events",
         ),
     ),
+    Migration(
+        version=11,
+        description="AI Assistant — user- and enterprise-isolated conversations and messages",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS ai_conversations (
+                id            TEXT PRIMARY KEY,
+                user_id       TEXT NOT NULL,
+                enterprise_id TEXT,
+                title         TEXT NOT NULL,
+                context_scope TEXT NOT NULL DEFAULT 'general',
+                created_at    TEXT NOT NULL,
+                updated_at    TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE SET NULL
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_ai_conversations_user_ent
+                ON ai_conversations (user_id, enterprise_id, updated_at DESC)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS ai_messages (
+                id              TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                enterprise_id   TEXT,
+                role            TEXT NOT NULL,
+                content         TEXT NOT NULL,
+                context_scope   TEXT NOT NULL DEFAULT 'general',
+                provider_name   TEXT NOT NULL DEFAULT '',
+                model_version   TEXT NOT NULL DEFAULT '',
+                is_advisory     INTEGER NOT NULL DEFAULT 0,
+                error_code      TEXT NOT NULL DEFAULT '',
+                created_at      TEXT NOT NULL,
+                FOREIGN KEY (conversation_id) REFERENCES ai_conversations (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation
+                ON ai_messages (conversation_id, created_at ASC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_ai_messages_conversation",
+            "DROP TABLE IF EXISTS ai_messages",
+            "DROP INDEX IF EXISTS idx_ai_conversations_user_ent",
+            "DROP TABLE IF EXISTS ai_conversations",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

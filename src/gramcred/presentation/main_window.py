@@ -24,11 +24,13 @@ from gramcred.presentation.design_system.components.sidebar import Sidebar
 from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
 from gramcred.presentation.pages.admin import AdminPage
+from gramcred.presentation.pages.ai_assistant import AiAssistantPage
 from gramcred.presentation.pages.dashboard import DashboardPage
 from gramcred.presentation.pages.documents import DocumentsPage
 from gramcred.presentation.pages.enterprises import EnterprisesPage
 from gramcred.presentation.pages.financials import FinancialsPage
 from gramcred.presentation.pages.forecasting import ForecastingPage
+from gramcred.presentation.pages.knowledge import KnowledgePage
 from gramcred.presentation.pages.reports import ReportsPage
 from gramcred.presentation.pages.risk import RiskPage
 from gramcred.presentation.pages.settings import SettingsPage
@@ -170,6 +172,8 @@ class MainWindow(QMainWindow):
         self._risk_page = RiskPage()
         self._reports_page = ReportsPage()
         self._documents_page = DocumentsPage()
+        self._knowledge_page = KnowledgePage()
+        self._ai_page = AiAssistantPage()
         self._admin_page = AdminPage()
         self._settings_page = SettingsPage(theme=self._theme)
         pages: dict[str, QWidget] = {
@@ -181,8 +185,8 @@ class MainWindow(QMainWindow):
             "analytics": PlaceholderPage("Analytics"),
             "reports": self._reports_page,
             "documents": self._documents_page,
-            "knowledge": PlaceholderPage("Knowledge Base"),
-            "ai": PlaceholderPage("AI Assistant"),
+            "knowledge": self._knowledge_page,
+            "ai": self._ai_page,
             "admin": self._admin_page,
             "settings": self._settings_page,
         }
@@ -256,6 +260,8 @@ class MainWindow(QMainWindow):
         self._risk_page.bind(services, actor)
         self._reports_page.bind(services, actor)
         self._documents_page.bind(services, actor)
+        self._knowledge_page.bind(services, actor)
+        self._ai_page.bind(services, actor)
         self._admin_page.bind(services, actor)
         self._settings_page.bind(services, actor)
 

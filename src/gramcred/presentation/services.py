@@ -9,11 +9,13 @@ if TYPE_CHECKING:
     import sqlite3
     from pathlib import Path
 
+    from gramcred.application.ai_service import AiAssistantService
     from gramcred.application.analytics_service import AnalyticsService
     from gramcred.application.auth_service import AuthService
     from gramcred.application.enterprise_service import EnterpriseService
     from gramcred.application.financial_service import FinancialService
     from gramcred.application.forecasting_service import ForecastingService
+    from gramcred.application.knowledge_service import KnowledgeService
     from gramcred.application.pipeline_service import DataPipelineService
     from gramcred.application.risk_service import RiskService
     from gramcred.application.sync_service import SyncService
@@ -36,4 +38,6 @@ class AppServices:
     analytics: AnalyticsService
     sync: SyncService
     backups: BackupService
+    knowledge: KnowledgeService
+    ai: AiAssistantService
     key_manager: KeyManager | None = None

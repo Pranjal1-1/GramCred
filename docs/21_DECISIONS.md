@@ -296,6 +296,28 @@ Decision:
 - Replace `Documents` and `Settings` placeholders and add `_CsvImportDialog` inside `FinancialsPage`.
 - Ship `packaging/gramcred.spec`, `packaging/build_windows.ps1`, and `docs/26_V1_RELEASE_NOTES_AND_QA.md`; manual Windows high-DPI/theme QA and Authenticode code signing remain explicit release gates.
 
+## ADR-026 — Offline Knowledge Center and modular consent-gated AI Assistant
+
+Status: Accepted
+
+Context:
+Both `Knowledge` and `AI Assistant` were disabled in the sidebar (`future=True`) and registered as `PlaceholderPage` widgets with no underlying domain, application, or persistence layers. Users need fully functional offline documentation and a modular AI Assistant that never fabricates figures, never sends financial data externally without explicit consent, and honestly reports model availability when no generative LLM is configured.
+
+Decision:
+- Enable `knowledge` and `ai` navigation in `Sidebar` and wire live `KnowledgePage` and `AiAssistantPage` via `AppServices` and `MainWindow.bind_services()`.
+- Implement a 100% offline **Knowledge Center** (`KnowledgeCategory`, `KnowledgeArticle`, bundled local catalog covering all 6 required topic areas, `KnowledgeService`, 3-pane `KnowledgePage` with search, category navigation, article list, markdown reader, and related links).
+- Introduce a modular `AiProvider` port and `AiProviderRegistry` supporting:
+  1. `LocalGroundedExplainerProvider` — deterministic, 100% offline explainer grounded exclusively in authorized `AiContextBundle` facts and local Knowledge articles (explicitly labeled as rule-based, not a generative LLM).
+  2. `UnconfiguredLocalModelProvider` — honest `UNAVAILABLE` slot for future local LLM runtimes (e.g., Ollama / llama.cpp).
+  3. `CloudAiProviderStub` — future external cloud LLM slot enforcing `CloudAiConsentRequiredError` whenever `external_consent_granted=False`, and reporting unavailable until an endpoint/API key is configured.
+- Add **Migration v11** (`ai_conversations`, `ai_messages`) for persistent conversation history strictly scoped by `(user_id, enterprise_id)` to prevent cross-user and cross-enterprise leakage.
+- Gate every context scope behind existing RBAC permissions (`ENTERPRISE_READ`, `FINANCIAL_READ`, `FORECAST_READ`, `RISK_READ`, `REPORT_READ`) before loading any record; deny enterprise-scoped `REPORT` requests from reading portfolio-wide totals of other enterprises.
+- Emit only non-sensitive metadata (`conversation_id`, `provider_id`, `scope`, `error_type`) to logs and audit records — never prompt text, responses, keys, passwords, or financial figures.
+- Mark all assistant responses as **advisory only** requiring human review.
+
+Consequences:
+Knowledge Center and grounded offline AI explanations work immediately with zero internet access and full data protection. Open-ended conversational generative AI (local Ollama/llama.cpp or cloud APIs) remains intentionally unconfigured until a real model runtime or approved external provider is installed and explicitly consented to by the user.
+
 ---
 
 Add new ADRs as the project evolves.

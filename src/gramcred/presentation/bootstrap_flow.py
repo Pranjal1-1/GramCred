@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gramcred.application.ai_service import AiAssistantService
 from gramcred.application.analytics_service import AnalyticsService
 from gramcred.application.auth_service import AuthService
 from gramcred.application.enterprise_service import EnterpriseService
 from gramcred.application.financial_service import FinancialService
 from gramcred.application.forecasting_service import ForecastingService
+from gramcred.application.knowledge_service import KnowledgeService
 from gramcred.application.pipeline_service import DataPipelineService
 from gramcred.application.risk_service import RiskService
 from gramcred.application.sync_service import SyncService
+from gramcred.infrastructure.ai import build_default_provider_registry
 from gramcred.infrastructure.backup import EncryptedBackupService
+from gramcred.infrastructure.database.ai_repositories import SqliteAiConversationRepository
 from gramcred.infrastructure.database.enterprise_repositories import (
     SqliteAssignmentRepository,
     SqliteDocumentRepository,
@@ -125,6 +129,18 @@ def build_services_for_connection(
         key_manager,
         audit_logger=audit,
     )
+    knowledge = KnowledgeService()
+    ai = AiAssistantService(
+        conn=conn,
+        provider_registry=build_default_provider_registry(),
+        conversation_repo=SqliteAiConversationRepository(conn),
+        knowledge_service=knowledge,
+        enterprise_service=enterprises,
+        financial_service=financials,
+        forecasting_service=forecasting,
+        risk_service=risk,
+        audit_logger=audit,
+    )
     services = AppServices(
         conn=conn,
         data_dir=data_dir,
@@ -137,6 +153,8 @@ def build_services_for_connection(
         analytics=analytics,
         sync=sync,
         backups=backups,
+        knowledge=knowledge,
+        ai=ai,
         key_manager=key_manager,
     )
     return services, device.id

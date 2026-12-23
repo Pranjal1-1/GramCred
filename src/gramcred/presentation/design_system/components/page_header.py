@@ -6,7 +6,6 @@ and action buttons area.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from gramcred.presentation.design_system.tokens import SPACING
@@ -29,22 +28,20 @@ class PageHeader(QWidget):
         outer.setContentsMargins(0, 0, 0, SPACING.md)
         outer.setSpacing(SPACING.md)
 
-        # Title block
-        title_block = QVBoxLayout()
-        title_block.setSpacing(SPACING.xxs)
+        self._title_block = QVBoxLayout()
+        self._title_block.setSpacing(SPACING.xxs)
 
         self._title = QLabel(title)
         self._title.setObjectName("PageTitle")
-        title_block.addWidget(self._title)
+        self._title_block.addWidget(self._title)
 
+        self._subtitle: QLabel | None = None
         if subtitle:
             self._subtitle = QLabel(subtitle)
             self._subtitle.setObjectName("PageSubtitle")
-            title_block.addWidget(self._subtitle)
-        else:
-            self._subtitle = None
+            self._title_block.addWidget(self._subtitle)
 
-        outer.addLayout(title_block)
+        outer.addLayout(self._title_block)
         outer.addStretch()
 
         # Actions container (for buttons etc.)
@@ -58,8 +55,12 @@ class PageHeader(QWidget):
 
     def set_subtitle(self, text: str) -> None:
         """Update or create the subtitle."""
-        if self._subtitle:
+        if self._subtitle is not None:
             self._subtitle.setText(text)
+        elif text:
+            self._subtitle = QLabel(text)
+            self._subtitle.setObjectName("PageSubtitle")
+            self._title_block.addWidget(self._subtitle)
 
     def add_action(self, widget: QWidget) -> None:
         """Add an action widget (button, etc.) to the header."""

@@ -58,7 +58,7 @@ class AppConfig(BaseModel):
     Never stores secrets. Secrets use OS secure storage.
     """
 
-    data_dir: Path = Field(default_factory=_default_data_dir)
+    data_dir: Path = Field(default_factory=lambda: _default_data_dir())
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     ui: UIConfig = Field(default_factory=UIConfig)

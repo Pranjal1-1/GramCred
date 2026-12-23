@@ -7,22 +7,19 @@ active state tracking, and keyboard accessibility.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, Signal, QSize, QPropertyAnimation, QEasingCurve
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
 
+from gramcred import __version__
 from gramcred.presentation.design_system.tokens import (
     CONTROLS,
     SPACING,
@@ -147,7 +144,7 @@ class Sidebar(QWidget):
         layout.addWidget(scroll, 1)
 
         # Version label at bottom
-        version_label = QLabel("v0.1.0-dev")
+        version_label = QLabel(f"v{__version__}")
         version_label.setStyleSheet(
             f"color: rgba(255,255,255,0.3); font-size: {TYPOGRAPHY.size_xs}px; "
             f"padding: {SPACING.xs}px {SPACING.md}px;"

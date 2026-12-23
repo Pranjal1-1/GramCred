@@ -1,0 +1,227 @@
+"""Versioned, atomic SQLite schema migrations and integrity checks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import structlog
+
+if TYPE_CHECKING:
+    import sqlite3
+
+logger = structlog.get_logger("gramcred.database.migrations")
+
+
+@dataclass(frozen=True)
+class Migration:
+    """Single sequential database schema migration."""
+
+    version: int
+    description: str
+    up_statements: tuple[str, ...]
+    down_statements: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class IntegrityReport:
+    """Result of running SQLite structural and foreign-key checks."""
+
+    ok: bool
+    integrity_messages: tuple[str, ...]
+    foreign_key_violations: int
+
+
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(
+        version=1,
+        description="Initial schema — schema version tracking",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS schema_version (
+                version     INTEGER PRIMARY KEY,
+                applied_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                description TEXT NOT NULL
+            )
+            """,
+        ),
+        down_statements=(),
+    ),
+    Migration(
+        version=2,
+        description="Stage 3 persistence — system_settings, append-only audit_events, backups",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS system_settings (
+                key         TEXT PRIMARY KEY,
+                value       TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                updated_at  TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id            TEXT PRIMARY KEY,
+                event_type    TEXT NOT NULL,
+                actor         TEXT NOT NULL,
+                entity_type   TEXT NOT NULL DEFAULT '',
+                entity_id     TEXT NOT NULL DEFAULT '',
+                summary       TEXT NOT NULL,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at    TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_audit_events_created_at
+                ON audit_events (created_at DESC)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_audit_events_event_type
+                ON audit_events (event_type)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_audit_events_entity
+                ON audit_events (entity_type, entity_id)
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_update
+            BEFORE UPDATE ON audit_events
+            BEGIN
+                SELECT RAISE(ABORT, 'audit_events is append-only');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_delete
+            BEFORE DELETE ON audit_events
+            BEGIN
+                SELECT RAISE(ABORT, 'audit_events is append-only');
+            END
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS backups (
+                id             TEXT PRIMARY KEY,
+                file_path      TEXT NOT NULL,
+                sha256         TEXT NOT NULL,
+                size_bytes     INTEGER NOT NULL,
+                schema_version INTEGER NOT NULL,
+                encrypted      INTEGER NOT NULL DEFAULT 0,
+                verified       INTEGER NOT NULL DEFAULT 0,
+                note           TEXT NOT NULL DEFAULT '',
+                created_at     TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_backups_created_at
+                ON backups (created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_backups_created_at",
+            "DROP TABLE IF EXISTS backups",
+            "DROP TRIGGER IF EXISTS trg_audit_events_no_delete",
+            "DROP TRIGGER IF EXISTS trg_audit_events_no_update",
+            "DROP INDEX IF EXISTS idx_audit_events_entity",
+            "DROP INDEX IF EXISTS idx_audit_events_event_type",
+            "DROP INDEX IF EXISTS idx_audit_events_created_at",
+            "DROP TABLE IF EXISTS audit_events",
+            "DROP TABLE IF EXISTS system_settings",
+        ),
+    ),
+)
+
+LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)
+
+
+def get_schema_version(conn: sqlite3.Connection) -> int:
+    """Return the highest applied schema version, or 0 if uninitialized."""
+    import sqlite3 as _sqlite3
+
+    try:
+        cursor = conn.execute(
+            "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
+        )
+        row = cursor.fetchone()
+        return int(row[0]) if row else 0
+    except _sqlite3.OperationalError:
+        return 0
+
+
+def get_applied_migrations(conn: sqlite3.Connection) -> list[tuple[int, str, str]]:
+    """Return ``(version, description, applied_at)`` rows ordered ascending."""
+    import sqlite3 as _sqlite3
+
+    try:
+        cursor = conn.execute(
+            "SELECT version, description, applied_at FROM schema_version ORDER BY version ASC"
+        )
+        return [(int(row[0]), str(row[1]), str(row[2])) for row in cursor.fetchall()]
+    except _sqlite3.OperationalError:
+        return []
+
+
+def apply_migrations(
+    conn: sqlite3.Connection,
+    *,
+    target_version: int | None = None,
+    migrations: tuple[Migration, ...] = MIGRATIONS,
+) -> int:
+    """Apply all pending migrations atomically up to ``target_version``.
+
+    Returns the resulting schema version.
+    """
+    current = get_schema_version(conn)
+    goal = target_version if target_version is not None else max(m.version for m in migrations)
+
+    for migration in sorted(migrations, key=lambda m: m.version):
+        if migration.version <= current or migration.version > goal:
+            continue
+
+        logger.info(
+            "database.migrating",
+            from_version=current,
+            to_version=migration.version,
+            description=migration.description,
+        )
+        # Execute statements inside an explicit transaction (no executescript
+        # implicit commit) so a partial migration rolls back cleanly.
+        try:
+            conn.execute("BEGIN")
+            for statement in migration.up_statements:
+                conn.execute(statement)
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+                (migration.version, migration.description),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            logger.exception(
+                "database.migration_failed",
+                version=migration.version,
+            )
+            raise
+
+        current = migration.version
+        logger.info(
+            "database.migration_applied",
+            version=migration.version,
+            description=migration.description,
+        )
+
+    return current
+
+
+def verify_integrity(conn: sqlite3.Connection) -> IntegrityReport:
+    """Run SQLite ``integrity_check`` and ``foreign_key_check``."""
+    integrity_rows = conn.execute("PRAGMA integrity_check").fetchall()
+    messages = tuple(str(row[0]) for row in integrity_rows)
+    integrity_ok = messages == ("ok",)
+
+    fk_rows = conn.execute("PRAGMA foreign_key_check").fetchall()
+    fk_count = len(fk_rows)
+
+    return IntegrityReport(
+        ok=integrity_ok and fk_count == 0,
+        integrity_messages=messages,
+        foreign_key_violations=fk_count,
+    )

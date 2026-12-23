@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import ValidationError
 
-from gramcred.infrastructure.config import AppConfig, DatabaseConfig, LoggingConfig, UIConfig, load_config
+from gramcred.infrastructure.config import (
+    AppConfig,
+    DatabaseConfig,
+    LoggingConfig,
+    UIConfig,
+    load_config,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestAppConfig:
@@ -46,13 +56,13 @@ class TestAppConfig:
 
     def test_busy_timeout_validation(self) -> None:
         """Busy timeout must be within bounds."""
-        with pytest.raises(Exception):  # Pydantic validation error
+        with pytest.raises(ValidationError):
             DatabaseConfig(busy_timeout_ms=50)  # Below minimum of 100
 
     def test_invalid_log_level_rejected(self) -> None:
         """Invalid log levels should be rejected."""
-        with pytest.raises(Exception):
-            LoggingConfig(level="VERBOSE")  # Not a valid level
+        with pytest.raises(ValidationError):
+            LoggingConfig(level="VERBOSE")  # type: ignore[arg-type]
 
     def test_load_config_creates_directories(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """load_config should create directories and return valid config."""

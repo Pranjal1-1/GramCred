@@ -7,22 +7,19 @@ theme switching without restarting the application.
 from __future__ import annotations
 
 from enum import Enum
-from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QPalette, QColor
 from PySide6.QtWidgets import QApplication
 
 from gramcred.presentation.design_system.tokens import (
-    ANIMATION,
     CONTROLS,
-    ColorPalette,
     DARK_PALETTE,
     FOCUS,
     LIGHT_PALETTE,
     RADII,
     SPACING,
     TYPOGRAPHY,
+    ColorPalette,
 )
 
 
@@ -79,9 +76,9 @@ class ThemeEngine(QObject):
         else:
             self.set_mode(ThemeMode.DARK)
 
-    def apply_to_app(self, app: QApplication) -> None:
+    def apply_to_app(self, app: QApplication | None = None) -> None:
         """Apply the current theme to the application."""
-        self._apply()
+        self._apply(app)
 
     def _resolve_palette(self) -> ColorPalette:
         """Resolve the active palette from the mode setting."""
@@ -106,13 +103,13 @@ class ThemeEngine(QObject):
         except Exception:
             return LIGHT_PALETTE
 
-    def _apply(self) -> None:
+    def _apply(self, app: QApplication | None = None) -> None:
         """Apply QSS stylesheet to the running application."""
-        app = QApplication.instance()
-        if app is None:
+        target = app if app is not None else QApplication.instance()
+        if not isinstance(target, QApplication):
             return
         qss = self.generate_stylesheet()
-        app.setStyleSheet(qss)
+        target.setStyleSheet(qss)
 
     def generate_stylesheet(self) -> str:
         """Generate the complete QSS stylesheet from current tokens."""
@@ -176,7 +173,7 @@ QPushButton#SidebarItem:hover {{
 }}
 
 QPushButton#SidebarItem[active="true"] {{
-    background-color: {p.sidebar_active_bg.hex()};
+    background-color: {p.sidebar_active_bg.rgba_str()};
     color: {p.text_on_primary.hex()};
     font-weight: {t.weight_medium};
 }}

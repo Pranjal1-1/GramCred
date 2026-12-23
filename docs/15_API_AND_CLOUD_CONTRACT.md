@@ -67,3 +67,12 @@ Long operations return a job identifier where appropriate.
 
 Apply endpoint/user/device/IP limits.
 Return retry guidance for throttled requests.
+
+## Third-party external data APIs (Stage 7+ reference)
+
+When implementing optional external data connectors (e.g., weather, commodity, or currency feeds), consult `https://github.com/public-apis/public-apis` to evaluate candidate public APIs (see ADR-012 in `docs/21_DECISIONS.md`).
+
+All external API integrations must:
+- sit behind domain port interfaces as replaceable infrastructure adapters;
+- degrade gracefully when offline (ADR-001);
+- enforce timeouts, bounded retries with exponential backoff + jitter, and caching.

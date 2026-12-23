@@ -1,5 +1,6 @@
 """GramCred design system — tokens, theme, and reusable components."""
 
+from gramcred.presentation.design_system.theme import ThemeEngine, ThemeMode
 from gramcred.presentation.design_system.tokens import (
     ANIMATION,
     CONTROLS,
@@ -11,7 +12,6 @@ from gramcred.presentation.design_system.tokens import (
     SPACING,
     TYPOGRAPHY,
 )
-from gramcred.presentation.design_system.theme import ThemeEngine, ThemeMode
 
 __all__ = [
     "ANIMATION",

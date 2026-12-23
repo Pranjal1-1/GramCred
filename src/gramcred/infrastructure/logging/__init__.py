@@ -9,11 +9,12 @@ from __future__ import annotations
 import logging
 import sys
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import structlog
 
-from gramcred.infrastructure.config import AppConfig
+if TYPE_CHECKING:
+    from gramcred.infrastructure.config import AppConfig
 
 
 def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
@@ -38,11 +39,6 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
     # Console handler — human-readable
     console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setLevel(log_level)
-    console_formatter = logging.Formatter(
-        fmt="%(asctime)s [%(levelname)-8s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-    console_handler.setFormatter(console_formatter)
     root_logger.addHandler(console_handler)
 
     # File handler — JSON-formatted, rotated
@@ -79,18 +75,23 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
         cache_logger_on_first_use=True,
     )
 
-    # Configure the formatter for file output (JSON)
+    # Configure the formatter for file output (JSON or console based on config)
     if config.logging.log_to_file and root_logger.handlers:
+        file_renderer: structlog.types.Processor = (
+            structlog.processors.JSONRenderer()
+            if config.logging.json_format
+            else structlog.dev.ConsoleRenderer(colors=False)
+        )
         for handler in root_logger.handlers:
             if isinstance(handler, RotatingFileHandler):
-                json_formatter = structlog.stdlib.ProcessorFormatter(
+                file_formatter = structlog.stdlib.ProcessorFormatter(
                     processors=[
                         structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                        structlog.processors.JSONRenderer(),
+                        file_renderer,
                     ],
                     foreign_pre_chain=shared_processors,
                 )
-                handler.setFormatter(json_formatter)
+                handler.setFormatter(file_formatter)
 
     # Configure console formatter (human-readable)
     for handler in root_logger.handlers:

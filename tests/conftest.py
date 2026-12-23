@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-import sqlite3
-import tempfile
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    import sqlite3
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from gramcred.infrastructure.config import AppConfig
 
 
 @pytest.fixture
@@ -26,7 +31,7 @@ def tmp_db_path(tmp_data_dir: Path) -> Path:
 
 
 @pytest.fixture
-def test_config(tmp_data_dir: Path):
+def test_config(tmp_data_dir: Path) -> AppConfig:
     """Provide a test AppConfig pointing at temp directories."""
     from gramcred.infrastructure.config import AppConfig
 
@@ -34,7 +39,7 @@ def test_config(tmp_data_dir: Path):
 
 
 @pytest.fixture
-def db_connection(tmp_db_path: Path) -> sqlite3.Connection:
+def db_connection(tmp_db_path: Path) -> Iterator[sqlite3.Connection]:
     """Provide a fresh SQLite connection for testing."""
     from gramcred.infrastructure.database.engine import create_engine
 

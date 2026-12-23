@@ -7,7 +7,10 @@ and theme management.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QSize
+from typing import TYPE_CHECKING
+
+import structlog
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -17,14 +20,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-import structlog
-
-from gramcred.infrastructure.config import AppConfig
 from gramcred.presentation.design_system.components.sidebar import Sidebar
 from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
-from gramcred.presentation.design_system.theme import ThemeEngine, ThemeMode
 from gramcred.presentation.pages.dashboard import DashboardPage
+
+if TYPE_CHECKING:
+    from gramcred.infrastructure.config import AppConfig
+    from gramcred.presentation.design_system.theme import ThemeEngine
 
 logger = structlog.get_logger("gramcred.ui")
 
@@ -74,6 +77,7 @@ class MainWindow(QMainWindow):
         self._config = config
         self._theme = theme
         self._page_indices = {}
+        self._current_page = "dashboard"
 
         self._configure_window()
         self._build_layout()
@@ -82,10 +86,15 @@ class MainWindow(QMainWindow):
         self._setup_shortcuts()
 
         # Apply theme
-        self._theme.apply_to_app(None)  # type: ignore[arg-type]
+        self._theme.apply_to_app()
         self._on_theme_changed(self._theme.palette)
 
         logger.info("main_window.initialized")
+
+    @property
+    def current_page(self) -> str:
+        """Key of the currently displayed page."""
+        return self._current_page
 
     def _configure_window(self) -> None:
         """Set window properties."""
@@ -131,8 +140,9 @@ class MainWindow(QMainWindow):
 
     def _register_pages(self) -> None:
         """Register all available pages."""
+        self._dashboard_page = DashboardPage()
         pages: dict[str, QWidget] = {
-            "dashboard": DashboardPage(),
+            "dashboard": self._dashboard_page,
             "enterprises": PlaceholderPage("Enterprises"),
             "financials": PlaceholderPage("Financials"),
             "forecasting": PlaceholderPage("Forecasting"),
@@ -157,6 +167,10 @@ class MainWindow(QMainWindow):
         """Wire up component signals."""
         self._sidebar.navigation_requested.connect(self._navigate_to)
         self._top_bar.theme_toggle_requested.connect(self._toggle_theme)
+        self._top_bar.search_requested.connect(self._on_search_requested)
+        self._dashboard_page.add_enterprise_requested.connect(
+            lambda: self._navigate_to("enterprises")
+        )
         self._theme.theme_changed.connect(self._on_theme_changed)
 
     def _setup_shortcuts(self) -> None:
@@ -185,10 +199,20 @@ class MainWindow(QMainWindow):
     def _navigate_to(self, key: str) -> None:
         """Navigate to a page by key."""
         if key in self._page_indices:
+            self._current_page = key
             self._content_stack.setCurrentIndex(self._page_indices[key])
             self._sidebar.set_active(key)
             self._top_bar.set_context(key.replace("_", " ").title())
             logger.info("navigation", page=key)
+
+    def _on_search_requested(self) -> None:
+        """Handle search trigger (global search arrives in a future stage)."""
+        self._status_bar.set_message("Global search coming in a future release")
+        logger.info("search.requested_placeholder")
+
+    def set_database_status(self, ok: bool, message: str = "") -> None:
+        """Update the database health indicator in the status bar."""
+        self._status_bar.set_database_status(ok, message)
 
     def _toggle_theme(self) -> None:
         """Toggle between light and dark theme."""

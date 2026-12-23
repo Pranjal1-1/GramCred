@@ -6,10 +6,10 @@ database status, and version information.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from gramcred.presentation.design_system.tokens import CONTROLS, SPACING, TYPOGRAPHY
+from gramcred import __app_name__, __version__
+from gramcred.presentation.design_system.tokens import CONTROLS, SPACING
 
 
 class StatusBar(QWidget):
@@ -39,7 +39,7 @@ class StatusBar(QWidget):
         layout.addStretch()
 
         # Version
-        self._version_label = QLabel("GramCred v0.1.0-dev")
+        self._version_label = QLabel(f"{__app_name__} v{__version__}")
         self._version_label.setObjectName("StatusBarLabel")
         layout.addWidget(self._version_label)
 

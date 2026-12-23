@@ -660,6 +660,59 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS reports",
         ),
     ),
+    Migration(
+        version=10,
+        description="Stage 11 offline/sync — encrypted sync outbox and conflict log",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS sync_events (
+                id             TEXT PRIMARY KEY,
+                entity_type    TEXT NOT NULL,
+                entity_id      TEXT NOT NULL,
+                operation      TEXT NOT NULL,
+                version        INTEGER NOT NULL,
+                device_id      TEXT NOT NULL,
+                payload_enc    TEXT NOT NULL,
+                payload_sha256 TEXT NOT NULL,
+                sync_state     TEXT NOT NULL DEFAULT 'pending',
+                attempts       INTEGER NOT NULL DEFAULT 0,
+                last_error     TEXT NOT NULL DEFAULT '',
+                next_retry_at  TEXT,
+                created_at     TEXT NOT NULL,
+                synced_at      TEXT
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_sync_events_state
+                ON sync_events (sync_state, created_at ASC)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS sync_conflicts (
+                id                  TEXT PRIMARY KEY,
+                event_id            TEXT NOT NULL,
+                entity_type         TEXT NOT NULL,
+                entity_id           TEXT NOT NULL,
+                local_payload_enc   TEXT NOT NULL,
+                remote_payload_enc  TEXT NOT NULL,
+                status              TEXT NOT NULL DEFAULT 'open',
+                resolution          TEXT NOT NULL DEFAULT '',
+                resolved_by         TEXT NOT NULL DEFAULT '',
+                created_at          TEXT NOT NULL,
+                resolved_at         TEXT
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_sync_conflicts_status
+                ON sync_conflicts (status, created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_sync_conflicts_status",
+            "DROP TABLE IF EXISTS sync_conflicts",
+            "DROP INDEX IF EXISTS idx_sync_events_state",
+            "DROP TABLE IF EXISTS sync_events",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

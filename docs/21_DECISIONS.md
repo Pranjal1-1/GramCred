@@ -223,6 +223,19 @@ Decision:
 - Persist immutable portfolio report snapshots in Migration v9 (`reports`) with canonical sorted-JSON SHA-256 checksums (`content_sha256`).
 - Enforce `REPORT_READ` / `REPORT_EXPORT` permissions and write atomic CSV/JSON exports strictly inside the configured export directory with audit trail entries (`report.exported`).
 
+## ADR-021 — Stage 11 client-side AES-256-GCM sync outbox and conflict preservation
+
+Status: Accepted
+
+Context:
+Stage 11 delivers offline-first encrypted synchronization primitives (FR-017, FR-018, ADR-001, ADR-005).
+
+Decision:
+- Encrypt queued sync payloads client-side with `AES-256-GCM` (`AesGcmEncryptor`, 96-bit random nonce, AAD bound to `event_id`), storing the 256-bit workspace key via `SecretStore` (Windows DPAPI in production).
+- Persist outbox events and preserved conflicts in Migration v10 (`sync_events`, `sync_conflicts`).
+- Apply bounded exponential backoff + jitter on failed pushes.
+- Never silently overwrite conflicting records; preserve both encrypted local and remote payloads until explicitly resolved (`keep_local` | `accept_remote` | `merged`) and audited.
+
 ---
 
 Add new ADRs as the project evolves.

@@ -1,5 +1,6 @@
 """Local backup and recovery infrastructure."""
 
+from gramcred.infrastructure.backup.encrypted_backup import EncryptedBackupService
 from gramcred.infrastructure.backup.sqlite_backup import (
     BackupError,
     BackupVerificationError,
@@ -9,5 +10,6 @@ from gramcred.infrastructure.backup.sqlite_backup import (
 __all__ = [
     "BackupError",
     "BackupVerificationError",
+    "EncryptedBackupService",
     "SqliteBackupService",
 ]

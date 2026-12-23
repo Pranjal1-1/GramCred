@@ -9,12 +9,64 @@ from __future__ import annotations
 import logging
 import sys
 from logging.handlers import RotatingFileHandler
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 if TYPE_CHECKING:
     from gramcred.infrastructure.config import AppConfig
+
+_REDACTED = "[REDACTED]"
+_SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
+    "password",
+    "token",
+    "secret",
+    "private_key",
+    "recovery_key",
+    "root_key",
+    "dek",
+    "kek",
+    "amount",
+    "balance",
+    "payload",
+    "plaintext",
+    "ciphertext",
+    "mfa_code",
+)
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: (_REDACTED if _is_sensitive_key(str(k)) else _redact_value(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_value(item) for item in value)
+    return value
+
+
+def _is_sensitive_key(key: str) -> bool:
+    lower = key.lower()
+    return any(tok in lower for tok in _SENSITIVE_KEY_TOKENS)
+
+
+def redact_sensitive_fields(
+    _logger: Any,
+    _method_name: str,
+    event_dict: structlog.types.EventDict,
+) -> structlog.types.EventDict:
+    """Structlog processor stripping secrets and financial payloads before emission."""
+    for key in list(event_dict.keys()):
+        if key in {"event", "level", "logger", "timestamp"}:
+            continue
+        if _is_sensitive_key(key):
+            event_dict[key] = _REDACTED
+        else:
+            event_dict[key] = _redact_value(event_dict[key])
+    return event_dict
 
 
 def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
@@ -58,6 +110,7 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
     # --- structlog configuration ---
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,
+        redact_sensitive_fields,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso"),

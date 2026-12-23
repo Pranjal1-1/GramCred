@@ -185,6 +185,9 @@ class SqliteBackupMetadataRepository(SqliteRepository):
                     encrypted, verified, note, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
+                    sha256 = excluded.sha256,
+                    size_bytes = excluded.size_bytes,
+                    encrypted = excluded.encrypted,
                     verified = excluded.verified,
                     note = excluded.note
                 """,

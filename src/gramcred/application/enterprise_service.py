@@ -439,6 +439,7 @@ class EnterpriseService:
         sha256 = hashlib.sha256(content).hexdigest()
         size_bytes = self._blob_store.save_blob(doc_id, content)
 
+        is_encrypted = bool(getattr(self._blob_store, "encrypts_at_rest", False))
         record = DocumentRecord(
             id=doc_id,
             enterprise_id=enterprise_id,
@@ -447,7 +448,7 @@ class EnterpriseService:
             size_bytes=size_bytes,
             sha256=sha256,
             storage_key=doc_id,
-            encrypted=False,  # Plaintext foundation until vault encryption phase.
+            encrypted=is_encrypted,
             uploaded_by=f"user:{actor.user_id}",
             created_at=utc_now_iso(),
             archived_at=None,
@@ -468,7 +469,7 @@ class EnterpriseService:
                 "enterprise_id": enterprise_id,
                 "size_bytes": size_bytes,
                 "sha256": sha256,
-                "encrypted": False,
+                "encrypted": is_encrypted,
             },
         )
         return record

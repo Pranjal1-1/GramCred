@@ -250,6 +250,25 @@ Decision:
 Consequences:
 Remaining V1 release tasks outside headless code automation include signed Windows installer packaging (e.g., PyInstaller/Inno Setup + code signing), live desktop visual QA across light/dark/high-DPI displays, optional SQLCipher full-DB encryption evaluation, and cloud backend deployment matching `docs/15_API_AND_CLOUD_CONTRACT.md`.
 
+## ADR-023 — Stage 13A complete data-at-rest encryption (envelope hierarchy + GCENC001 container)
+
+Status: Accepted
+
+Context:
+Stage 13A requires encrypting local SQLite databases, backups, and document vault blobs with vetted cryptography, external keys, recovery keys, key rotation, safe zero-loss migration, and log redaction. Empirical testing showed `sqlcipher3-binary` has no Windows wheel for Python 3.14 (`cp314`).
+
+Decision:
+- Adopt an envelope key hierarchy in `data_dir/keys/keyring.json` (never inside SQLite): random 256-bit Root Key (`RK`) wrapped independently by Windows DPAPI (`dpapi_slot`) and a user-saved Recovery Key via Argon2id + AES-256-GCM (`recovery_slot`), completely decoupled from user login passwords.
+- Derive domain-separated sub-keys (`db`, `backup`, `vault`, `sync`) per `key_id` using `HKDF-SHA256`.
+- Define authenticated chunked container format `GCENC001` (`AES-256-GCM`, per-chunk 96-bit nonces, header-hash + chunk-index + final-flag AAD) for encrypted databases (`gramcred.db.enc`) and encrypted backups (`*.gcbackup`).
+- Use SQLite `serialize()` / `deserialize()` with `:memory:` connections so zero plaintext DB or backup temp files touch disk during normal encrypted operation.
+- Encrypt document vault blobs in memory with `AES-256-GCM` + `doc:<storage_key>` AAD before atomic write.
+- Enforce a staged, checkpointed migration (`migration_state.json`) that verifies an encrypted safety backup and exact per-table row counts before renaming the original plaintext DB to `.legacy.bak`.
+- Add a recursive `structlog` redaction processor (`redact_sensitive_fields`) to prevent secret or financial payload leakage into logs.
+
+Consequences:
+Confidentiality at rest is genuinely verified for closed databases, backups, document blobs, and sync payloads without custom crypto or unapproved Python downgrades. In-memory plaintext exposure while running and permanent unrecoverability if both DPAPI profile and Recovery Key are lost are documented explicitly in `docs/25_DATA_AT_REST_ENCRYPTION.md`.
+
 ---
 
 Add new ADRs as the project evolves.

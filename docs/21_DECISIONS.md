@@ -236,6 +236,20 @@ Decision:
 - Apply bounded exponential backoff + jitter on failed pushes.
 - Never silently overwrite conflicting records; preserve both encrypted local and remote payloads until explicitly resolved (`keep_local` | `accept_remote` | `merged`) and audited.
 
+## ADR-022 — Stage 12 hardening, secret-free diagnostics, and V1 readiness
+
+Status: Accepted
+
+Context:
+Stage 12 validates end-to-end integrity across all layers (Stages 1–11) and introduces support diagnostics required before V1 release hardening.
+
+Decision:
+- Provide `collect_diagnostics(conn)` returning schema health, integrity checks, foreign-key violation counts, and operational row counts only — strictly excluding passwords, tokens, cryptographic keys, and financial/enterprise payloads.
+- Verify the complete offline pipeline (`v0 → v10` migrations, Auth, Enterprise, Financial, Data Pipeline, Forecasting, Risk, Analytics, Encrypted Sync, Online Backup) in a single end-to-end hardening test.
+
+Consequences:
+Remaining V1 release tasks outside headless code automation include signed Windows installer packaging (e.g., PyInstaller/Inno Setup + code signing), live desktop visual QA across light/dark/high-DPI displays, optional SQLCipher full-DB encryption evaluation, and cloud backend deployment matching `docs/15_API_AND_CLOUD_CONTRACT.md`.
+
 ---
 
 Add new ADRs as the project evolves.

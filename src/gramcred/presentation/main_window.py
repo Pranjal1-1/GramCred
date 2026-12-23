@@ -24,8 +24,11 @@ from gramcred.presentation.design_system.components.sidebar import Sidebar
 from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
 from gramcred.presentation.pages.dashboard import DashboardPage
+from gramcred.presentation.pages.enterprises import EnterprisesPage
 
 if TYPE_CHECKING:
+    from gramcred.application.enterprise_service import EnterpriseService
+    from gramcred.domain.entities.identity import AuthenticatedContext
     from gramcred.infrastructure.config import AppConfig
     from gramcred.presentation.design_system.theme import ThemeEngine
 
@@ -72,10 +75,19 @@ class MainWindow(QMainWindow):
     # Page registry — maps nav keys to QStackedWidget indices
     _page_indices: dict[str, int]
 
-    def __init__(self, config: AppConfig, theme: ThemeEngine) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        theme: ThemeEngine,
+        *,
+        enterprise_service: EnterpriseService | None = None,
+        actor: AuthenticatedContext | None = None,
+    ) -> None:
         super().__init__()
         self._config = config
         self._theme = theme
+        self._enterprise_service = enterprise_service
+        self._actor = actor
         self._page_indices = {}
         self._current_page = "dashboard"
 
@@ -141,9 +153,13 @@ class MainWindow(QMainWindow):
     def _register_pages(self) -> None:
         """Register all available pages."""
         self._dashboard_page = DashboardPage()
+        self._enterprises_page = EnterprisesPage(
+            service=self._enterprise_service,
+            actor=self._actor,
+        )
         pages: dict[str, QWidget] = {
             "dashboard": self._dashboard_page,
-            "enterprises": PlaceholderPage("Enterprises"),
+            "enterprises": self._enterprises_page,
             "financials": PlaceholderPage("Financials"),
             "forecasting": PlaceholderPage("Forecasting"),
             "risk": PlaceholderPage("Risk"),

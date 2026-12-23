@@ -1,5 +1,17 @@
 """Domain entities package."""
 
+from gramcred.domain.entities.enterprise import (
+    DocumentIntegrityError,
+    DocumentRecord,
+    Enterprise,
+    EnterpriseError,
+    EnterpriseNotFoundError,
+    EnterpriseRevision,
+    EnterpriseStatus,
+    OfficerAssignment,
+    RevisionChangeType,
+    VersionConflictError,
+)
 from gramcred.domain.entities.identity import (
     ROLE_PERMISSIONS,
     AccountThrottledError,
@@ -29,11 +41,21 @@ __all__ = [
     "AuthorizationError",
     "Device",
     "DeviceRevokedError",
+    "DocumentIntegrityError",
+    "DocumentRecord",
+    "Enterprise",
+    "EnterpriseError",
+    "EnterpriseNotFoundError",
+    "EnterpriseRevision",
+    "EnterpriseStatus",
+    "OfficerAssignment",
     "Permission",
+    "RevisionChangeType",
     "Role",
     "Session",
     "SessionExpiredError",
     "User",
+    "VersionConflictError",
     "has_permission",
     "permissions_for_roles",
 ]

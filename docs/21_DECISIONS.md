@@ -140,6 +140,23 @@ Decision:
 Consequences:
 Adds two vetted cryptography dependencies (`argon2-cffi`, `cryptography`). No home-grown cryptographic primitives are used.
 
+## ADR-015 — Stage 5 enterprise management, immutable revisions, and document vault foundation
+
+Status: Accepted
+
+Context:
+Stage 5 delivers complete enterprise management (FR-003), versioned history without silent overwrites (FR-025), officer assignments, and the documents foundation (FR-015) before financial management (Stage 6).
+
+Decision:
+- Store enterprises in Migration v4 (`enterprises`) with soft-archival (`status='archived'`, `archived_at`) instead of destructive deletion.
+- Record every create, update, archive, and restore as an immutable snapshot in `enterprise_revisions`, protected by SQLite `BEFORE UPDATE`/`BEFORE DELETE` append-only triggers.
+- Enforce optimistic concurrency (`expected_version`) on updates to prevent silent lost updates.
+- Track officer assignments in `officer_assignments` using soft-unassign (`unassigned_at`) to preserve assignment history.
+- Store document bytes via `LocalDocumentBlobStore` using validated ULID storage keys, root-relative containment checks, a 25 MiB size cap, atomic temp-file writes, sanitized display filenames, and SHA-256 verification on read.
+
+Consequences:
+Stage 5 document blobs are **SHA-256 verified but not yet encrypted at rest** (`DocumentRecord.encrypted == False`) until envelope vault encryption is implemented and tested.
+
 ---
 
 Add new ADRs as the project evolves.

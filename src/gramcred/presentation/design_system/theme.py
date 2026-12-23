@@ -300,6 +300,87 @@ QPushButton:focus, QLineEdit:focus, QComboBox:focus {{
     border: {FOCUS.width}px solid {p.border_focus.hex()};
 }}
 
+/* ── Inputs & Selectors ── */
+QLineEdit, QTextEdit, QComboBox {{
+    background-color: {p.surface.hex()};
+    color: {p.text_primary.hex()};
+    border: 1px solid {p.border.hex()};
+    border-radius: {r.md}px;
+    padding: {s.xs}px {s.sm}px;
+    min-height: {c.height_md}px;
+}}
+
+QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled {{
+    background-color: {p.surface_sunken.hex()};
+    color: {p.text_disabled.hex()};
+}}
+
+QComboBox::drop-down {{
+    border: none;
+    width: 24px;
+}}
+
+QComboBox QAbstractItemView {{
+    background-color: {p.surface_elevated.hex()};
+    color: {p.text_primary.hex()};
+    border: 1px solid {p.border.hex()};
+    selection-background-color: {p.primary_subtle.hex()};
+    selection-color: {p.text_primary.hex()};
+}}
+
+/* ── Tables ── */
+QTableWidget {{
+    background-color: {p.surface.hex()};
+    color: {p.text_primary.hex()};
+    border: 1px solid {p.border_subtle.hex()};
+    border-radius: {r.md}px;
+    gridline-color: {p.border_subtle.hex()};
+    alternate-background-color: {p.surface_sunken.hex()};
+}}
+
+QTableWidget::item {{
+    padding: {s.xs}px {s.sm}px;
+}}
+
+QTableWidget::item:selected {{
+    background-color: {p.primary_subtle.hex()};
+    color: {p.text_primary.hex()};
+}}
+
+QHeaderView::section {{
+    background-color: {p.surface_sunken.hex()};
+    color: {p.text_secondary.hex()};
+    border: none;
+    border-bottom: 1px solid {p.border.hex()};
+    padding: {s.sm}px;
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+}}
+
+/* ── Dialogs & Tabs ── */
+QDialog {{
+    background-color: {p.background.hex()};
+}}
+
+QTabWidget::pane {{
+    border: 1px solid {p.border_subtle.hex()};
+    background-color: {p.surface.hex()};
+    border-radius: {r.md}px;
+}}
+
+QTabBar::tab {{
+    background-color: transparent;
+    color: {p.text_secondary.hex()};
+    padding: {s.sm}px {s.base}px;
+    border-bottom: 2px solid transparent;
+}}
+
+QTabBar::tab:selected {{
+    color: {p.primary.hex()};
+    border-bottom: 2px solid {p.primary.hex()};
+    font-weight: {t.weight_medium};
+}}
+
 /* ── Tooltips ── */
 QToolTip {{
     background-color: {p.surface_elevated.hex()};

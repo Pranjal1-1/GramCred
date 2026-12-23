@@ -46,7 +46,7 @@ class TestMigrations:
             initialize_schema(conn)
             assert get_schema_version(conn) == SCHEMA_VERSION == LATEST_SCHEMA_VERSION
             applied = get_applied_migrations(conn)
-            assert [row[0] for row in applied] == [1, 2, 3]
+            assert [row[0] for row in applied] == [1, 2, 3, 4]
             assert check_integrity(conn).ok
         finally:
             close_engine(conn)

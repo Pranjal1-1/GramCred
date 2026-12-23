@@ -224,6 +224,126 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS users",
         ),
     ),
+    Migration(
+        version=4,
+        description="Stage 5 enterprise management — enterprises, revisions, assignments, documents",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS enterprises (
+                id          TEXT PRIMARY KEY,
+                code        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                name        TEXT NOT NULL,
+                sector      TEXT NOT NULL DEFAULT '',
+                village     TEXT NOT NULL DEFAULT '',
+                district    TEXT NOT NULL DEFAULT '',
+                state       TEXT NOT NULL DEFAULT '',
+                country     TEXT NOT NULL DEFAULT 'India',
+                owner_name  TEXT NOT NULL DEFAULT '',
+                phone       TEXT NOT NULL DEFAULT '',
+                notes       TEXT NOT NULL DEFAULT '',
+                status      TEXT NOT NULL DEFAULT 'active',
+                version     INTEGER NOT NULL DEFAULT 1,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL,
+                archived_at TEXT
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_enterprises_status
+                ON enterprises (status)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_enterprises_sector
+                ON enterprises (sector)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_enterprises_name
+                ON enterprises (name COLLATE NOCASE)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS enterprise_revisions (
+                id            TEXT PRIMARY KEY,
+                enterprise_id TEXT NOT NULL,
+                version       INTEGER NOT NULL,
+                change_type   TEXT NOT NULL,
+                changed_by    TEXT NOT NULL,
+                summary       TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                created_at    TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE,
+                UNIQUE (enterprise_id, version)
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_enterprise_revisions_ent_ver
+                ON enterprise_revisions (enterprise_id, version DESC)
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_enterprise_revisions_no_update
+            BEFORE UPDATE ON enterprise_revisions
+            BEGIN
+                SELECT RAISE(ABORT, 'enterprise_revisions is append-only');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_enterprise_revisions_no_delete
+            BEFORE DELETE ON enterprise_revisions
+            BEGIN
+                SELECT RAISE(ABORT, 'enterprise_revisions is append-only');
+            END
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS officer_assignments (
+                id            TEXT PRIMARY KEY,
+                enterprise_id TEXT NOT NULL,
+                user_id       TEXT NOT NULL,
+                role_label    TEXT NOT NULL DEFAULT 'Field Officer',
+                assigned_by   TEXT NOT NULL,
+                assigned_at   TEXT NOT NULL,
+                unassigned_at TEXT,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_officer_assignments_ent_active
+                ON officer_assignments (enterprise_id, unassigned_at)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS documents (
+                id            TEXT PRIMARY KEY,
+                enterprise_id TEXT NOT NULL,
+                filename      TEXT NOT NULL,
+                mime_type     TEXT NOT NULL,
+                size_bytes    INTEGER NOT NULL,
+                sha256        TEXT NOT NULL,
+                storage_key   TEXT NOT NULL UNIQUE,
+                encrypted     INTEGER NOT NULL DEFAULT 0,
+                uploaded_by   TEXT NOT NULL,
+                created_at    TEXT NOT NULL,
+                archived_at   TEXT,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_documents_enterprise
+                ON documents (enterprise_id, created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_documents_enterprise",
+            "DROP TABLE IF EXISTS documents",
+            "DROP INDEX IF EXISTS idx_officer_assignments_ent_active",
+            "DROP TABLE IF EXISTS officer_assignments",
+            "DROP TRIGGER IF EXISTS trg_enterprise_revisions_no_delete",
+            "DROP TRIGGER IF EXISTS trg_enterprise_revisions_no_update",
+            "DROP INDEX IF EXISTS idx_enterprise_revisions_ent_ver",
+            "DROP TABLE IF EXISTS enterprise_revisions",
+            "DROP INDEX IF EXISTS idx_enterprises_name",
+            "DROP INDEX IF EXISTS idx_enterprises_sector",
+            "DROP INDEX IF EXISTS idx_enterprises_status",
+            "DROP TABLE IF EXISTS enterprises",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

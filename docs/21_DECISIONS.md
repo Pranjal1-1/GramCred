@@ -174,6 +174,19 @@ Decision:
 Consequences:
 Eliminates floating-point rounding drift and silent financial history tampering. XLSX import support remains behind future parser adapters to avoid adding heavy dependencies before needed.
 
+## ADR-017 — Stage 7 reproducible data pipeline and offline-first connectors
+
+Status: Accepted
+
+Context:
+Stage 7 delivers synthetic seasonal data (FR-006), external connector interfaces (FR-007), and versioned feature datasets (FR-008) ahead of Forecasting (Stage 8) and Risk (Stage 9).
+
+Decision:
+- Keep external weather, commodity, and crop APIs (referencing `public-apis` per ADR-012) strictly behind domain connector ports (`WeatherConnector`, `CommodityConnector`, `CropConnector`).
+- Degrade gracefully on connector failure by returning `stale=True` and continuing with cached/local observations (ADR-001).
+- Store observations idempotently in Migration v6 using unique natural keys (`INSERT OR IGNORE`).
+- Fingerprint every generated monthly `FeatureDataset` with a canonical sorted-JSON SHA-256 hash (`content_sha256`) to guarantee reproducibility.
+
 ---
 
 Add new ADRs as the project evolves.

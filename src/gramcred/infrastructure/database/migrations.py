@@ -481,6 +481,80 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS financial_accounts",
         ),
     ),
+    Migration(
+        version=6,
+        description="Stage 7 data pipeline — weather, commodity, crop observations and feature datasets",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS weather_observations (
+                id           TEXT PRIMARY KEY,
+                location_key TEXT NOT NULL,
+                observed_on  TEXT NOT NULL,
+                rainfall_mm  REAL NOT NULL,
+                temp_min_c   REAL NOT NULL,
+                temp_max_c   REAL NOT NULL,
+                source       TEXT NOT NULL,
+                created_at   TEXT NOT NULL,
+                UNIQUE (location_key, observed_on, source)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS commodity_observations (
+                id                   TEXT PRIMARY KEY,
+                commodity            TEXT NOT NULL,
+                market               TEXT NOT NULL,
+                observed_on          TEXT NOT NULL,
+                price_per_unit_minor INTEGER NOT NULL,
+                unit                 TEXT NOT NULL,
+                currency             TEXT NOT NULL DEFAULT 'INR',
+                source               TEXT NOT NULL,
+                created_at           TEXT NOT NULL,
+                UNIQUE (commodity, market, observed_on, source)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS crop_observations (
+                id           TEXT PRIMARY KEY,
+                crop         TEXT NOT NULL,
+                location_key TEXT NOT NULL,
+                season       TEXT NOT NULL,
+                observed_on  TEXT NOT NULL,
+                yield_index  REAL NOT NULL,
+                condition    TEXT NOT NULL,
+                source       TEXT NOT NULL,
+                created_at   TEXT NOT NULL,
+                UNIQUE (crop, location_key, season, observed_on, source)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS feature_datasets (
+                id              TEXT PRIMARY KEY,
+                enterprise_id   TEXT NOT NULL,
+                version_tag     TEXT NOT NULL,
+                content_sha256  TEXT NOT NULL,
+                row_count       INTEGER NOT NULL,
+                period_start    TEXT NOT NULL,
+                period_end      TEXT NOT NULL,
+                columns_json    TEXT NOT NULL,
+                rows_json       TEXT NOT NULL,
+                metadata_json   TEXT NOT NULL DEFAULT '{}',
+                created_at      TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_feature_datasets_ent
+                ON feature_datasets (enterprise_id, created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_feature_datasets_ent",
+            "DROP TABLE IF EXISTS feature_datasets",
+            "DROP TABLE IF EXISTS crop_observations",
+            "DROP TABLE IF EXISTS commodity_observations",
+            "DROP TABLE IF EXISTS weather_observations",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

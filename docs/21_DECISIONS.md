@@ -200,6 +200,18 @@ Decision:
 - Evaluate forecasts via strict time-aware holdout backtesting (`evaluate_backtest`) with MAE, RMSE, and MAPE.
 - Record `dataset_id`, `dataset_sha256`, `model_name`, `model_version`, and advisory `data_quality_note` on every run (ADR-007).
 
+## ADR-019 — Stage 9 explainable risk engine and advisory recommendations
+
+Status: Accepted
+
+Context:
+Stage 9 implements risk scoring (FR-010), mandatory explanations (FR-011), and advisory recommendations (FR-012) while keeping human-in-the-loop control (ADR-007).
+
+Decision:
+- Implement deterministic rule-based scoring (`NEGATIVE_NET_CASH_FLOW`, `VOLATILE_CASH_FLOW`, `HIGH_DEBT_TO_INCOME`, `STALE_EXTERNAL_DATA`) with configurable `RiskThresholds`.
+- Keep ML classifiers behind the pluggable `RiskClassifier` port (blending 60/40 rule/model when supplied).
+- Persist every assessment, factor, and advisory disclaimer in Migration v8 (`risk_assessments`) and audit every evaluation in `audit_events`.
+
 ---
 
 Add new ADRs as the project evolves.

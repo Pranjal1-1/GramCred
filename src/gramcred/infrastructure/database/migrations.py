@@ -604,6 +604,37 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS forecast_runs",
         ),
     ),
+    Migration(
+        version=8,
+        description="Stage 9 risk — traceable risk assessments with factors and recommendations",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS risk_assessments (
+                id                   TEXT PRIMARY KEY,
+                enterprise_id        TEXT NOT NULL,
+                dataset_id           TEXT NOT NULL,
+                score                INTEGER NOT NULL,
+                level                TEXT NOT NULL,
+                engine_name          TEXT NOT NULL,
+                engine_version       TEXT NOT NULL,
+                factors_json         TEXT NOT NULL,
+                recommendations_json TEXT NOT NULL,
+                metadata_json        TEXT NOT NULL DEFAULT '{}',
+                created_by           TEXT NOT NULL,
+                created_at           TEXT NOT NULL,
+                FOREIGN KEY (enterprise_id) REFERENCES enterprises (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_risk_assessments_ent
+                ON risk_assessments (enterprise_id, created_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_risk_assessments_ent",
+            "DROP TABLE IF EXISTS risk_assessments",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

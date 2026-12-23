@@ -46,7 +46,7 @@ class TestMigrations:
             initialize_schema(conn)
             assert get_schema_version(conn) == SCHEMA_VERSION == LATEST_SCHEMA_VERSION
             applied = get_applied_migrations(conn)
-            assert [row[0] for row in applied] == [1, 2]
+            assert [row[0] for row in applied] == [1, 2, 3]
             assert check_integrity(conn).ok
         finally:
             close_engine(conn)
@@ -55,7 +55,7 @@ class TestMigrations:
         """A migration raising an error must roll back DDL and version record."""
         initialize_schema(db_connection)
         broken = Migration(
-            version=3,
+            version=LATEST_SCHEMA_VERSION + 1,
             description="Broken migration",
             up_statements=(
                 "CREATE TABLE should_rollback (id TEXT PRIMARY KEY)",
@@ -63,9 +63,13 @@ class TestMigrations:
             ),
         )
         with pytest.raises(sqlite3.OperationalError):
-            apply_migrations(db_connection, target_version=3, migrations=(broken,))
+            apply_migrations(
+                db_connection,
+                target_version=LATEST_SCHEMA_VERSION + 1,
+                migrations=(broken,),
+            )
 
-        assert get_schema_version(db_connection) == 2
+        assert get_schema_version(db_connection) == LATEST_SCHEMA_VERSION
         row = db_connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='should_rollback'"
         ).fetchone()

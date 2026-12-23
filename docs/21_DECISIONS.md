@@ -122,6 +122,24 @@ Decision:
 Consequences:
 Stage 3 local SQLite databases and backup snapshots are **integrity-verified but not yet encrypted at rest** (`BackupRecord.encrypted == False`). Full database/backup encryption with the envelope key hierarchy will be added and verified before production release per `docs/04_DATA_AND_DATABASE_DESIGN.md`.
 
+## ADR-014 — Stage 4 identity, Argon2id, Ed25519 device keys, and RBAC
+
+Status: Accepted
+
+Context:
+Stage 4 requires a local/cloud-capable identity model, role-based authorization (FR-002), short-lived revocable sessions, device identity, pluggable MFA, and security auditing before Enterprise Management (Stage 5).
+
+Decision:
+- Adopt `argon2-cffi` (Argon2id) for password hashing with transparent rehashing when cost parameters increase, plus a dummy verification path to reduce username-enumeration timing leakage.
+- Adopt `cryptography` (Ed25519) for client installation device key pairs. Private keys are persisted strictly inside `SecretStore` (Windows DPAPI in production); only public keys live in the `devices` table.
+- Store only SHA-256 hashes of opaque access tokens (15 min TTL) and single-use rotating refresh tokens (7 day TTL) in Migration v3's `sessions` table.
+- Implement non-permanent progressive login throttling tracked by both username and `device_id` (`login_attempts`) to defend against brute force and spraying without enabling permanent denial-of-service lockouts.
+- Enforce the 7-role RBAC matrix from `docs/02_SRS.md` via `AuthService.require_permission()`, recording all logins, failures, throttles, denials, role changes, and device revocations in append-only `audit_events`.
+- Keep MFA behind the pluggable `MfaProvider` port so local offline auth remains intact while cloud-capable TOTP/recovery providers can be wired cleanly.
+
+Consequences:
+Adds two vetted cryptography dependencies (`argon2-cffi`, `cryptography`). No home-grown cryptographic primitives are used.
+
 ---
 
 Add new ADRs as the project evolves.

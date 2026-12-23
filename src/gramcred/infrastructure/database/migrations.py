@@ -127,6 +127,103 @@ MIGRATIONS: tuple[Migration, ...] = (
             "DROP TABLE IF EXISTS system_settings",
         ),
     ),
+    Migration(
+        version=3,
+        description="Stage 4 identity — users, roles, devices, hashed sessions, login attempts",
+        up_statements=(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id             TEXT PRIMARY KEY,
+                username       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                display_name   TEXT NOT NULL,
+                email          TEXT NOT NULL DEFAULT '',
+                password_hash  TEXT NOT NULL,
+                is_active      INTEGER NOT NULL DEFAULT 1,
+                mfa_enabled    INTEGER NOT NULL DEFAULT 0,
+                mfa_secret_ref TEXT NOT NULL DEFAULT '',
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_roles (
+                user_id     TEXT NOT NULL,
+                role        TEXT NOT NULL,
+                assigned_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, role),
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS devices (
+                id             TEXT PRIMARY KEY,
+                name           TEXT NOT NULL,
+                public_key_pem TEXT NOT NULL,
+                key_algorithm  TEXT NOT NULL DEFAULT 'Ed25519',
+                is_trusted     INTEGER NOT NULL DEFAULT 1,
+                revoked_at     TEXT,
+                last_seen_at   TEXT NOT NULL,
+                created_at     TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                id                 TEXT PRIMARY KEY,
+                user_id            TEXT NOT NULL,
+                device_id          TEXT NOT NULL,
+                token_hash         TEXT NOT NULL UNIQUE,
+                refresh_token_hash TEXT NOT NULL UNIQUE,
+                expires_at         TEXT NOT NULL,
+                refresh_expires_at TEXT NOT NULL,
+                revoked_at         TEXT,
+                created_at         TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                FOREIGN KEY (device_id) REFERENCES devices (id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_sessions_user_id
+                ON sessions (user_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_sessions_device_id
+                ON sessions (device_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
+                ON sessions (expires_at)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                id           TEXT PRIMARY KEY,
+                username     TEXT NOT NULL COLLATE NOCASE,
+                device_id    TEXT NOT NULL,
+                succeeded    INTEGER NOT NULL,
+                attempted_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_login_attempts_user_time
+                ON login_attempts (username, attempted_at DESC)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS idx_login_attempts_device_time
+                ON login_attempts (device_id, attempted_at DESC)
+            """,
+        ),
+        down_statements=(
+            "DROP INDEX IF EXISTS idx_login_attempts_device_time",
+            "DROP INDEX IF EXISTS idx_login_attempts_user_time",
+            "DROP TABLE IF EXISTS login_attempts",
+            "DROP INDEX IF EXISTS idx_sessions_expires_at",
+            "DROP INDEX IF EXISTS idx_sessions_device_id",
+            "DROP INDEX IF EXISTS idx_sessions_user_id",
+            "DROP TABLE IF EXISTS sessions",
+            "DROP TABLE IF EXISTS devices",
+            "DROP TABLE IF EXISTS user_roles",
+            "DROP TABLE IF EXISTS users",
+        ),
+    ),
 )
 
 LATEST_SCHEMA_VERSION = max(m.version for m in MIGRATIONS)

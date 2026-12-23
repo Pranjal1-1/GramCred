@@ -61,6 +61,7 @@ logs/
 
 # Distribution / Packaging
 *.spec
+!packaging/gramcred.spec
 
 # User data directory
 data/

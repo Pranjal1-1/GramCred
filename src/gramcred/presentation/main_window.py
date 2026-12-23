@@ -25,11 +25,13 @@ from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
 from gramcred.presentation.pages.admin import AdminPage
 from gramcred.presentation.pages.dashboard import DashboardPage
+from gramcred.presentation.pages.documents import DocumentsPage
 from gramcred.presentation.pages.enterprises import EnterprisesPage
 from gramcred.presentation.pages.financials import FinancialsPage
 from gramcred.presentation.pages.forecasting import ForecastingPage
 from gramcred.presentation.pages.reports import ReportsPage
 from gramcred.presentation.pages.risk import RiskPage
+from gramcred.presentation.pages.settings import SettingsPage
 
 if TYPE_CHECKING:
     from gramcred.application.enterprise_service import EnterpriseService
@@ -167,7 +169,9 @@ class MainWindow(QMainWindow):
         self._forecasting_page = ForecastingPage()
         self._risk_page = RiskPage()
         self._reports_page = ReportsPage()
+        self._documents_page = DocumentsPage()
         self._admin_page = AdminPage()
+        self._settings_page = SettingsPage(theme=self._theme)
         pages: dict[str, QWidget] = {
             "dashboard": self._dashboard_page,
             "enterprises": self._enterprises_page,
@@ -176,11 +180,11 @@ class MainWindow(QMainWindow):
             "risk": self._risk_page,
             "analytics": PlaceholderPage("Analytics"),
             "reports": self._reports_page,
-            "documents": PlaceholderPage("Documents"),
+            "documents": self._documents_page,
             "knowledge": PlaceholderPage("Knowledge Base"),
             "ai": PlaceholderPage("AI Assistant"),
             "admin": self._admin_page,
-            "settings": PlaceholderPage("Settings"),
+            "settings": self._settings_page,
         }
 
         for key, page in pages.items():
@@ -251,7 +255,9 @@ class MainWindow(QMainWindow):
         self._forecasting_page.bind(services, actor)
         self._risk_page.bind(services, actor)
         self._reports_page.bind(services, actor)
+        self._documents_page.bind(services, actor)
         self._admin_page.bind(services, actor)
+        self._settings_page.bind(services, actor)
 
     def _toggle_theme(self) -> None:
         """Toggle between light and dark theme."""

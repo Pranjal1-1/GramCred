@@ -282,6 +282,20 @@ Decision:
 - Replace placeholder pages for `Dashboard`, `Financials`, `Forecasting`, `Risk`, `Reports`, and `Administration` (diagnostics, encrypted backups, sync conflict resolution).
 - Add RBAC-gated `FinancialService.list_transactions()` so `FinancialsPage` never touches private repository attributes.
 
+## ADR-025 — Stage 13C encrypted startup wiring, Documents/CSV/Settings UI, and packaging prep
+
+Status: Accepted
+
+Context:
+Stage 13C completes local V1 desktop readiness by making encrypted startup the default path in `app.py`, replacing the remaining core UI placeholders (`Documents`, `Settings`, CSV import), and preparing reproducible Windows packaging artifacts.
+
+Decision:
+- Make `app.py` initialize `SecretStore` (Windows DPAPI) and `KeyManager` with **no plaintext bypass**: show `RecoveryKeyDialog` **before** writing `keyring.json` so cancelling leaves zero partial state.
+- Prompt explicitly (opt-in) before migrating any legacy plaintext `gramcred.db`, calling `recover_interrupted_migration()` first.
+- Expose `AuthService.has_users()` and `build_services_for_connection()` so composition remains clean and testable.
+- Replace `Documents` and `Settings` placeholders and add `_CsvImportDialog` inside `FinancialsPage`.
+- Ship `packaging/gramcred.spec`, `packaging/build_windows.ps1`, and `docs/26_V1_RELEASE_NOTES_AND_QA.md`; manual Windows high-DPI/theme QA and Authenticode code signing remain explicit release gates.
+
 ---
 
 Add new ADRs as the project evolves.

@@ -100,48 +100,75 @@ class TestMainWindowShell:
 
 @pytest.mark.ui
 class TestAppBootstrap:
-    """Smoke test for the full composition root in gramcred.app.main."""
+    """Smoke test for the full encrypted composition root in gramcred.app.main."""
 
     def test_main_bootstraps_and_shuts_down_cleanly(
         self,
         tmp_path: object,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """app.main() should wire config, logging, DB, theme, and window without error."""
+        """app.main() should onboard, open encrypted DB vault, sign in, and shut down."""
         import logging
         from pathlib import Path
 
         import structlog
-        from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
         from gramcred import app as gramcred_app
+        from gramcred.domain.entities.identity import Role
         from gramcred.infrastructure.config import AppConfig
-        from gramcred.infrastructure.database.engine import (
-            SCHEMA_VERSION,
-            close_engine,
-            create_engine,
-            get_schema_version,
-        )
+        from gramcred.infrastructure.database.encrypted_vault import EncryptedDatabaseVault
+        from gramcred.infrastructure.database.engine import get_schema_version
+        from gramcred.infrastructure.database.migrations import LATEST_SCHEMA_VERSION
+        from gramcred.infrastructure.security import InMemorySecretStore, KeyManager
+        from gramcred.presentation.pages.auth_dialogs import LoginDialog, RecoveryKeyDialog
 
         assert isinstance(tmp_path, Path)
         test_cfg = AppConfig(data_dir=tmp_path / "boot_data", debug=True)
         test_cfg.ensure_directories()
+        mem_store = InMemorySecretStore()
 
         monkeypatch.setattr("gramcred.infrastructure.config.load_config", lambda: test_cfg)
+        monkeypatch.setattr(
+            "gramcred.infrastructure.security.create_secret_store",
+            lambda _data_dir: mem_store,
+        )
+        monkeypatch.setattr(RecoveryKeyDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+        def _fake_login(self: LoginDialog) -> int:
+            self._auth.create_user(
+                username="owner",
+                display_name="Owner",
+                password="StrongBootPassword!",
+                roles=frozenset({Role.OWNER}),
+            )
+            self.authenticated_context = self._auth.authenticate(
+                username="owner",
+                password="StrongBootPassword!",
+                device_id=self._device_id,
+            ).context
+            return int(QDialog.DialogCode.Accepted)
+
+        monkeypatch.setattr(LoginDialog, "exec", _fake_login)
         monkeypatch.setattr(QApplication, "exec", lambda self: 0)
         monkeypatch.setattr(QMessageBox, "critical", lambda *args, **kwargs: None)
 
         try:
             exit_code = gramcred_app.main()
             assert exit_code == 0
-            assert test_cfg.db_path.is_file()
+
+            encrypted_db = test_cfg.data_dir / f"{test_cfg.database.filename}.enc"
+            assert encrypted_db.is_file()
+            assert not test_cfg.db_path.exists()  # No plaintext DB written on disk.
             assert test_cfg.log_path.is_file()
 
-            conn = create_engine(test_cfg.db_path)
+            km = KeyManager(test_cfg.data_dir / "keys", mem_store)
+            vault = EncryptedDatabaseVault(encrypted_db, km)
+            conn = vault.open()
             try:
-                assert get_schema_version(conn) == SCHEMA_VERSION
+                assert get_schema_version(conn) == LATEST_SCHEMA_VERSION
             finally:
-                close_engine(conn)
+                vault.close(save=False)
         finally:
             root = logging.getLogger()
             for handler in list(root.handlers):

@@ -95,6 +95,10 @@ class AuthService:
         # Dummy hash mitigates username-enumeration timing differences.
         self._dummy_hash = self._password_hasher.hash_password("gramcred-timing-dummy-value")
 
+    def has_users(self) -> bool:
+        """Return True if at least one user account exists."""
+        return self._user_repo.count_users() > 0
+
     def create_user(
         self,
         *,

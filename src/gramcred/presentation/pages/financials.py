@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -110,6 +113,119 @@ class _TransactionDialog(QDialog):
         self.accept()
 
 
+class _CsvImportDialog(QDialog):
+    """CSV import dialog with live validation preview and deduplication."""
+
+    def __init__(
+        self,
+        services: AppServices,
+        actor: AuthenticatedContext,
+        enterprise_id: str,
+        account_id: str,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._services = services
+        self._actor = actor
+        self._enterprise_id = enterprise_id
+        self._account_id = account_id
+        self._source_name = "manual.csv"
+        self.setWindowTitle("Import CSV Transactions")
+        self.setMinimumSize(640, 480)
+
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        load_btn = QPushButton("Load CSV File")
+        load_btn.setObjectName("SecondaryButton")
+        load_btn.clicked.connect(self._load_file)
+        top.addWidget(load_btn)
+        preview_btn = QPushButton("Preview Validation")
+        preview_btn.setObjectName("SecondaryButton")
+        preview_btn.clicked.connect(self._run_preview)
+        top.addWidget(preview_btn)
+        top.addStretch()
+        layout.addLayout(top)
+
+        self._csv_edit = QTextEdit()
+        self._csv_edit.setPlaceholderText("date,type,amount,category,description,reference\n...")
+        self._csv_edit.setMaximumHeight(130)
+        layout.addWidget(self._csv_edit)
+
+        self._summary_label = QLabel("Paste CSV text or load a file, then click Preview Validation.")
+        self._summary_label.setObjectName("SecondaryLabel")
+        layout.addWidget(self._summary_label)
+
+        self._preview_table = QTableWidget(0, 4)
+        self._preview_table.setHorizontalHeaderLabels(["Row", "Status", "Amount (minor)", "Error"])
+        self._preview_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self._preview_table, 1)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setObjectName("SecondaryButton")
+        cancel_btn.clicked.connect(self.reject)
+        btns.addWidget(cancel_btn)
+        self._commit_btn = QPushButton("Commit Import")
+        self._commit_btn.setObjectName("PrimaryButton")
+        self._commit_btn.clicked.connect(self._commit)
+        btns.addWidget(self._commit_btn)
+        layout.addLayout(btns)
+
+    def _load_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Select CSV File", filter="CSV Files (*.csv)")
+        if not path:
+            return
+        src = Path(path)
+        self._source_name = src.name
+        self._csv_edit.setPlainText(src.read_text(encoding="utf-8"))
+        self._run_preview()
+
+    def _run_preview(self) -> None:
+        try:
+            preview = self._services.financials.preview_csv_import(
+                self._actor,
+                enterprise_id=self._enterprise_id,
+                account_id=self._account_id,
+                source_name=self._source_name,
+                csv_text=self._csv_edit.toPlainText(),
+            )
+        except (ValueError, FinancialError, AuthorizationError) as exc:
+            QMessageBox.warning(self, "Preview Error", str(exc))
+            return
+
+        self._summary_label.setText(
+            f"Total: {preview.total_rows} | Valid: {preview.valid_count} | "
+            f"Duplicate: {preview.duplicate_count} | Invalid: {preview.invalid_count}"
+        )
+        self._preview_table.setRowCount(len(preview.rows))
+        for idx, row in enumerate(preview.rows):
+            self._preview_table.setItem(idx, 0, QTableWidgetItem(str(row.row_number)))
+            self._preview_table.setItem(idx, 1, QTableWidgetItem(row.status))
+            self._preview_table.setItem(idx, 2, QTableWidgetItem(str(row.amount_minor)))
+            self._preview_table.setItem(idx, 3, QTableWidgetItem(row.error or "-"))
+
+    def _commit(self) -> None:
+        try:
+            job = self._services.financials.commit_csv_import(
+                self._actor,
+                enterprise_id=self._enterprise_id,
+                account_id=self._account_id,
+                source_name=self._source_name,
+                csv_text=self._csv_edit.toPlainText(),
+            )
+            QMessageBox.information(
+                self,
+                "Import Complete",
+                f"Imported {job.imported_count} row(s) "
+                f"({job.duplicate_count} duplicates, {job.invalid_count} invalid).",
+            )
+            self.accept()
+        except (ValueError, FinancialError, AuthorizationError) as exc:
+            QMessageBox.warning(self, "Import Error", str(exc))
+
+
 class FinancialsPage(QWidget):
     """Enterprise financial summary and immutable ledger table."""
 
@@ -138,6 +254,12 @@ class FinancialsPage(QWidget):
         self._add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._add_btn.clicked.connect(self._open_tx_dialog)
         header.add_action(self._add_btn)
+
+        self._import_btn = QPushButton("Import CSV")
+        self._import_btn.setObjectName("SecondaryButton")
+        self._import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._import_btn.clicked.connect(self._open_csv_dialog)
+        header.add_action(self._import_btn)
         layout.addWidget(header)
 
         selector_row = QHBoxLayout()
@@ -169,6 +291,7 @@ class FinancialsPage(QWidget):
         self._enterprise_combo.clear()
         has_ctx = self._services is not None and self._actor is not None
         self._add_btn.setEnabled(has_ctx)
+        self._import_btn.setEnabled(has_ctx)
         if has_ctx and self._services is not None and self._actor is not None:
             for ent in self._services.enterprises.list_enterprises(self._actor):
                 self._enterprise_combo.addItem(f"{ent.code} — {ent.name}", ent.id)
@@ -233,5 +356,26 @@ class FinancialsPage(QWidget):
         else:
             account_id = accounts[0].id
         dlg = _TransactionDialog(self._services, self._actor, ent_id, account_id, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._reload_ledger()
+
+    def _open_csv_dialog(self) -> None:
+        if self._services is None or self._actor is None:
+            return
+        ent_id = self._enterprise_combo.currentData()
+        if not isinstance(ent_id, str):
+            return
+        accounts = self._services.financials.list_accounts(self._actor, ent_id)
+        if not accounts:
+            acct = self._services.financials.create_account(
+                self._actor,
+                enterprise_id=ent_id,
+                name="Primary Cash",
+                account_type=AccountType.CASH,
+            )
+            account_id = acct.id
+        else:
+            account_id = accounts[0].id
+        dlg = _CsvImportDialog(self._services, self._actor, ent_id, account_id, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._reload_ledger()

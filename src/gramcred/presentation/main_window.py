@@ -28,6 +28,7 @@ from gramcred.presentation.design_system.components.top_bar import TopBar
 from gramcred.presentation.design_system.components.widgets import ToastNotification
 from gramcred.presentation.pages.admin import AdminPage
 from gramcred.presentation.pages.ai_assistant import AiAssistantPage
+from gramcred.presentation.pages.analytics import AnalyticsPage
 from gramcred.presentation.pages.dashboard import DashboardPage
 from gramcred.presentation.pages.documents import DocumentsPage
 from gramcred.presentation.pages.enterprises import EnterprisesPage
@@ -179,6 +180,7 @@ class MainWindow(QMainWindow):
         self._financials_page = FinancialsPage()
         self._forecasting_page = ForecastingPage()
         self._risk_page = RiskPage()
+        self._analytics_page = AnalyticsPage()
         self._reports_page = ReportsPage()
         self._documents_page = DocumentsPage()
         self._knowledge_page = KnowledgePage()
@@ -192,7 +194,7 @@ class MainWindow(QMainWindow):
             "financials": self._financials_page,
             "forecasting": self._forecasting_page,
             "risk": self._risk_page,
-            "analytics": PlaceholderPage("Analytics"),
+            "analytics": self._analytics_page,
             "reports": self._reports_page,
             "documents": self._documents_page,
             "knowledge": self._knowledge_page,
@@ -273,6 +275,7 @@ class MainWindow(QMainWindow):
         self._financials_page.bind(services, actor)
         self._forecasting_page.bind(services, actor)
         self._risk_page.bind(services, actor)
+        self._analytics_page.bind(services, actor)
         self._reports_page.bind(services, actor)
         self._documents_page.bind(services, actor)
         self._knowledge_page.bind(services, actor)
@@ -296,5 +299,9 @@ class MainWindow(QMainWindow):
         self._dashboard_page.apply_theme(palette)
         self._enterprises_page.apply_theme(palette)
         self._financials_page.apply_theme(palette)
+        self._forecasting_page.apply_theme(palette)
+        self._risk_page.apply_theme(palette)
+        self._analytics_page.apply_theme(palette)
+        self._reports_page.apply_theme(palette)
         self._knowledge_page.apply_theme(palette)
         self._ai_page.apply_theme(palette)

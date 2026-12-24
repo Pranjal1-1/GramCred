@@ -218,6 +218,8 @@ class ForecastBandChart(_BaseChartWidget):
         self._labels: list[str] = []
         self._actuals: list[tuple[int, float]] = []
         self._forecast: list[tuple[int, float, float, float]] = []
+        # Retain Python/Qt ownership of QAreaSeries sub-series to prevent premature GC crashes.
+        self._series_refs: list[object] = []
 
     def set_data(
         self,
@@ -234,6 +236,7 @@ class ForecastBandChart(_BaseChartWidget):
     def _render(self) -> None:
         p = self._palette
         self._chart.removeAllSeries()
+        self._series_refs.clear()
         for axis in list(self._chart.axes()):
             self._chart.removeAxis(axis)
         _style_chart_base(self._chart, p)
@@ -241,15 +244,15 @@ class ForecastBandChart(_BaseChartWidget):
         if not self._labels:
             return
 
-        upper = QLineSeries()
-        lower = QLineSeries()
-        pred = QLineSeries()
+        upper = QLineSeries(self._chart)
+        lower = QLineSeries(self._chart)
+        pred = QLineSeries(self._chart)
         pred.setName("Predicted")
         pred_pen = QPen(_to_qcolor(p.chart_forecast), 2.4, Qt.PenStyle.DashLine)
         pred.setPen(pred_pen)
         pred.setPointsVisible(True)
 
-        actual = QLineSeries()
+        actual = QLineSeries(self._chart)
         actual.setName("Historical Actual")
         actual.setPen(QPen(_to_qcolor(p.chart_net), 2.4))
         actual.setPointsVisible(True)
@@ -272,9 +275,11 @@ class ForecastBandChart(_BaseChartWidget):
             all_vals.extend([lo, pt, hi])
 
         band = QAreaSeries(upper, lower)
+        band.setParent(self._chart)
         band.setName("Uncertainty Band")
         band.setBrush(QBrush(_to_qcolor(p.chart_band)))
         band.setPen(QPen(Qt.PenStyle.NoPen))
+        self._series_refs = [upper, lower, band, actual, pred]
 
         axis_x = QBarCategoryAxis()
         axis_x.append(self._labels)

@@ -88,10 +88,11 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
     # Clear any existing handlers to avoid duplicates on re-init
     root_logger.handlers.clear()
 
-    # Console handler — human-readable
-    console_handler = logging.StreamHandler(sys.stderr)
-    console_handler.setLevel(log_level)
-    root_logger.addHandler(console_handler)
+    # Console handler — only attach when stderr exists (windowed GUI builds set it to None)
+    if sys.stderr is not None:
+        console_handler = logging.StreamHandler(sys.stderr)
+        console_handler.setLevel(log_level)
+        root_logger.addHandler(console_handler)
 
     # File handler — JSON-formatted, rotated
     if config.logging.log_to_file:
@@ -115,6 +116,7 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.processors.StackInfoRenderer(),
+        structlog.processors.format_exc_info,
         structlog.processors.UnicodeDecoder(),
     ]
 
@@ -154,7 +156,9 @@ def setup_logging(config: AppConfig) -> structlog.stdlib.BoundLogger:
             console_fmt = structlog.stdlib.ProcessorFormatter(
                 processors=[
                     structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty()),
+                    structlog.dev.ConsoleRenderer(
+                        colors=bool(sys.stderr is not None and sys.stderr.isatty())
+                    ),
                 ],
                 foreign_pre_chain=shared_processors,
             )

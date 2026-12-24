@@ -372,6 +372,23 @@ Decision:
 Consequences:
 Committed financial, enterprise, document-metadata, AI, auth, sync, and audit mutations are durably encrypted on disk before returning control to the caller (no timer window of unsaved committed state), without background writer races or plaintext DB files on disk. Known limitations: synchronous saves scale linearly with DB size; mid-flight errors after an earlier in-memory SQLite commit leave the in-memory DB dirty until retry/flush succeeds (clearly reported to the user, never silently claimed saved).
 
+## ADR-030 — Stage H Windows x64 PyInstaller packaging and Inno Setup installer
+
+Status: Accepted
+
+Context:
+GramCred needed a standalone Windows x64 desktop distribution requiring zero manual Python installation, separating binaries from encrypted user financial data (`%LOCALAPPDATA%\GramCred`), supporting in-place upgrades, and never deleting user data on uninstall.
+
+Decision:
+- Generate multi-resolution PNG-in-ICO application icon (`packaging/assets/gramcred.ico`, 16-256 px) from GramCred's Calm Precision Fintech brand mark via `packaging/generate_icon.py` and bind it to `MainWindow`, `GramCred.exe`, and the Inno Setup wizard.
+- Configure `packaging/gramcred.spec` (Windows x64 `--onedir`) with PE version metadata (`packaging/version_info.txt`), explicit `PySide6.QtSvg`, `PySide6.QtCharts`, `argon2`, `cryptography`, `structlog`, `pydantic`, `ulid`, and `winreg` imports, dev-package exclusions, and zero bundled databases/secrets.
+- Author `packaging/gramcred.iss` (Inno Setup 6) with stable `AppId`, `PrivilegesRequired=lowest` (per-user default with optional admin override), `CloseApplications=yes`, Start Menu & optional Desktop shortcuts, and post-uninstall retention notice. Never touch `%LOCALAPPDATA%\GramCred` during install, upgrade, or uninstall.
+- Automate build, forbidden-file checks, installer compilation, and SHA-256 manifest generation in `packaging/build_windows.ps1`.
+- Keep Authenticode signing strictly external to Git (documented in `docs/27_WINDOWS_DEPLOYMENT_AND_DATA_RETENTION.md`).
+
+Consequences:
+Users can install, launch, upgrade, and uninstall GramCred cleanly on Windows x64 without Python. Development builds remain honestly marked **unsigned** until a valid OV/EV Authenticode certificate is applied on the release host.
+
 ---
 
 Add new ADRs as the project evolves.

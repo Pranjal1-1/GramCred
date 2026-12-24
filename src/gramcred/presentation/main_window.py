@@ -139,12 +139,29 @@ class MainWindow(QMainWindow):
             self._position_toast()
 
     def _configure_window(self) -> None:
+        import sys
+        from pathlib import Path
+
+        from PySide6.QtGui import QIcon
+
+        from gramcred.presentation.design_system.icons import svg_icon
+
         self.setWindowTitle("GramCred — Financial Intelligence")
         self.setMinimumSize(QSize(1024, 660))
         self.resize(
             self._config.ui.window_width,
             self._config.ui.window_height,
         )
+        # Prefer bundled .ico when packaged with PyInstaller; fallback to crisp SVG icon.
+        ico_candidates: list[Path] = []
+        meipass = getattr(sys, "_MEIPASS", None)
+        if isinstance(meipass, str):
+            ico_candidates.append(Path(meipass) / "assets" / "gramcred.ico")
+        ico_candidates.append(Path(__file__).resolve().parents[3] / "packaging" / "assets" / "gramcred.ico")
+        icon = next((QIcon(str(p)) for p in ico_candidates if p.is_file()), None)
+        if icon is None or icon.isNull():
+            icon = svg_icon("brand", "#0B6E8C", size=32)
+        self.setWindowIcon(icon)
 
     def _build_layout(self) -> None:
         central = QWidget()

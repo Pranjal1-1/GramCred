@@ -14,6 +14,8 @@ from gramcred.infrastructure.logging import get_logger, setup_logging
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pytest
+
 
 def _cleanup_handlers() -> None:
     """Close and remove root logging handlers so temp files can be cleaned up."""
@@ -90,3 +92,27 @@ class TestLoggingSetup:
         """get_logger should return a logger usable for structured events."""
         logger = get_logger("gramcred.test")
         assert logger is not None
+
+    def test_setup_logging_handles_none_stderr_in_windowed_exe(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Windowed PyInstaller builds set sys.stderr=None; logging must not crash."""
+        import sys
+
+        monkeypatch.setattr(sys, "stderr", None)
+        config = AppConfig(
+            data_dir=tmp_path / "windowed",
+            logging=LoggingConfig(level="INFO", log_to_file=True, json_format=True),
+        )
+        try:
+            logger = setup_logging(config)
+            logger.info("windowed.boot_ok")
+            for handler in logging.getLogger().handlers:
+                handler.flush()
+            text = config.log_path.read_text(encoding="utf-8")
+            assert "windowed.boot_ok" in text
+        finally:
+            _cleanup_handlers()
+            structlog.reset_defaults()

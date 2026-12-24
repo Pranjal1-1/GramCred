@@ -34,9 +34,21 @@ logger = structlog.get_logger("gramcred.database")
 SCHEMA_VERSION = LATEST_SCHEMA_VERSION
 
 _HOOK_LOCK = threading.RLock()
+_CONNECTION_LOCKS: dict[int, threading.RLock] = {}
 _COMMIT_HOOKS: dict[int, list[Callable[[], None]]] = {}
 _BATCH_DEPTH: dict[int, int] = {}
 _BATCH_DIRTY: dict[int, bool] = {}
+
+
+def get_connection_lock(conn: sqlite3.Connection) -> threading.RLock:
+    """Return the shared re-entrant lock serializing transactions and saves on ``conn``."""
+    conn_key = id(conn)
+    with _HOOK_LOCK:
+        lock = _CONNECTION_LOCKS.get(conn_key)
+        if lock is None:
+            lock = threading.RLock()
+            _CONNECTION_LOCKS[conn_key] = lock
+        return lock
 
 
 def register_commit_hook(
@@ -69,6 +81,7 @@ def unregister_commit_hook(
         _COMMIT_HOOKS[conn_key] = [h for h in hooks if h is not callback]
         if not _COMMIT_HOOKS[conn_key]:
             _COMMIT_HOOKS.pop(conn_key, None)
+            _CONNECTION_LOCKS.pop(conn_key, None)
 
 
 def _fire_commit_hooks(conn: sqlite3.Connection) -> None:
@@ -146,19 +159,24 @@ def create_engine(
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """Run a block inside an explicit SQLite transaction with rollback on error."""
-    started_here = not conn.in_transaction
-    if started_here:
-        conn.execute("BEGIN")
-    try:
-        yield conn
-    except Exception:
-        if started_here and conn.in_transaction:
-            conn.rollback()
-        raise
-    else:
-        if started_here and conn.in_transaction:
-            conn.commit()
-            _fire_commit_hooks(conn)
+    conn_lock = get_connection_lock(conn)
+    committed = False
+    with conn_lock:
+        started_here = not conn.in_transaction
+        if started_here:
+            conn.execute("BEGIN")
+        try:
+            yield conn
+        except Exception:
+            if started_here and conn.in_transaction:
+                conn.rollback()
+            raise
+        else:
+            if started_here and conn.in_transaction:
+                conn.commit()
+                committed = True
+    if committed:
+        _fire_commit_hooks(conn)
 
 
 def get_schema_version(conn: sqlite3.Connection) -> int:

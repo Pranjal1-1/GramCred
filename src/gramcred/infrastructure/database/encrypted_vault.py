@@ -25,6 +25,7 @@ from gramcred.domain.value_objects import new_id, utc_now_iso
 from gramcred.infrastructure.database.engine import (
     batch_commit_hooks,
     check_integrity,
+    get_connection_lock,
     get_schema_version,
     initialize_schema,
     register_commit_hook,
@@ -251,6 +252,7 @@ class EncryptedDatabaseVault:
                     )
                 self._loaded_key_id = key_id
                 self._conn = conn
+                self._lock = get_connection_lock(conn)
                 self._dirty = False
                 self._last_save_error = None
                 register_commit_hook(conn, self._on_transaction_committed)
@@ -263,6 +265,7 @@ class EncryptedDatabaseVault:
             conn.execute("PRAGMA foreign_keys = ON")
             initialize_schema(conn)
             self._conn = conn
+            self._lock = get_connection_lock(conn)
             self._dirty = True
             self.save()
             register_commit_hook(conn, self._on_transaction_committed)

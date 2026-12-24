@@ -303,5 +303,8 @@ class MainWindow(QMainWindow):
         self._risk_page.apply_theme(palette)
         self._analytics_page.apply_theme(palette)
         self._reports_page.apply_theme(palette)
+        self._documents_page.apply_theme(palette)
         self._knowledge_page.apply_theme(palette)
         self._ai_page.apply_theme(palette)
+        self._admin_page.apply_theme(palette)
+        self._settings_page.apply_theme(palette)

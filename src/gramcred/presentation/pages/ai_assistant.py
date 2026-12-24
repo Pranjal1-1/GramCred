@@ -1,4 +1,4 @@
-"""AI Assistant page with modular provider status, context selection, and history.
+"""AI Assistant page — Calm Precision Fintech conversational workspace.
 
 Displays honest offline/model-unavailable indicators, explicit consent gate for
 future cloud AI providers, advisory disclaimers on every assistant response,
@@ -43,6 +43,15 @@ from gramcred.domain.entities.ai import (
 )
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.components.widgets import (
+    Banner,
+    SectionCard,
+    StatusBadge,
+)
+from gramcred.presentation.design_system.formatters import (
+    format_datetime_human,
+    humanize_label,
+)
 from gramcred.presentation.design_system.tokens import (
     LIGHT_PALETTE,
     RADII,
@@ -65,14 +74,16 @@ class AiAssistantPage(QWidget):
         self._services: AppServices | None = None
         self._actor: AuthenticatedContext | None = None
         self._conversations: list[AiConversation] = []
+        self._enterprise_names: dict[str, str] = {}
         self._active_conversation_id: str | None = None
         self._messages: list[AiMessage] = []
         self._palette: ColorPalette = LIGHT_PALETTE
         self._setup_ui()
 
     def apply_theme(self, palette: ColorPalette) -> None:
-        """Re-apply theme-reactive banner colors and message bubble HTML."""
+        """Re-apply theme-reactive banner colors, badges, and message bubble HTML."""
         self._palette = palette
+        self._consent_banner.apply_theme(palette)
         self._style_static_banners()
         self._update_provider_banner()
         self._render_messages()
@@ -81,12 +92,7 @@ class AiAssistantPage(QWidget):
         p = self._palette
         self._status_banner.setStyleSheet(
             f"QFrame#AiStatusBanner {{ border: 1px solid {p.border_subtle.hex()}; "
-            f"border-radius: {RADII.lg}px; padding: 8px; "
-            f"background-color: {p.surface.hex()}; }}"
-        )
-        self._model_note.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.warning.hex()}; "
-            f"font-weight: {TYPOGRAPHY.weight_semibold};"
+            f"border-radius: {RADII.lg}px; background-color: {p.surface.hex()}; }}"
         )
         self._provider_desc.setStyleSheet(
             f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.text_secondary.hex()};"
@@ -94,7 +100,7 @@ class AiAssistantPage(QWidget):
         self._error_banner.setStyleSheet(
             f"color: {p.danger.hex()}; background-color: {p.danger_subtle.hex()}; "
             f"border: 1px solid {p.danger.with_alpha(90).css_rgba()}; "
-            f"border-radius: {RADII.md}px; padding: 6px 10px; font-size: {TYPOGRAPHY.size_sm}px;"
+            f"border-radius: {RADII.md}px; padding: 8px 12px; font-size: {TYPOGRAPHY.size_sm}px;"
         )
         self._loading_label.setStyleSheet(
             f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.primary.hex()}; font-style: italic;"
@@ -124,7 +130,7 @@ class AiAssistantPage(QWidget):
 
         header = PageHeader(
             title="AI Assistant",
-            subtitle="Modular advisory assistant grounded in authorized GramCred records and offline guides",
+            subtitle="Advisory financial assistant grounded in authorized GramCred records and offline guides",
         )
         self._new_btn = QPushButton("New Chat")
         self._new_btn.setObjectName("SecondaryButton")
@@ -142,10 +148,11 @@ class AiAssistantPage(QWidget):
         self._status_banner.setObjectName("AiStatusBanner")
         self._status_banner.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         banner_layout = QVBoxLayout(self._status_banner)
-        banner_layout.setContentsMargins(SPACING.sm, SPACING.xs, SPACING.sm, SPACING.xs)
-        banner_layout.setSpacing(SPACING.xxs)
+        banner_layout.setContentsMargins(SPACING.md, SPACING.sm, SPACING.md, SPACING.sm)
+        banner_layout.setSpacing(SPACING.xs)
 
         banner_top = QHBoxLayout()
+        banner_top.setSpacing(SPACING.sm)
         self._provider_badge = QLabel("Provider: Sign in required")
         self._provider_badge.setObjectName("AiProviderStatusLabel")
         self._provider_badge.setStyleSheet(
@@ -154,32 +161,37 @@ class AiAssistantPage(QWidget):
         banner_top.addWidget(self._provider_badge)
         banner_top.addStretch()
 
-        self._model_note = QLabel("Advisory Only — Human Review Required")
-        self._model_note.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; color: #c48e16; font-weight: {TYPOGRAPHY.weight_semibold};"
-        )
-        banner_top.addWidget(self._model_note)
+        self._mode_pill = StatusBadge("Advisory Only - Human Review", tone="warning")
+        banner_top.addWidget(self._mode_pill)
         banner_layout.addLayout(banner_top)
 
         self._provider_desc = QLabel(ADVISORY_DISCLAIMER)
         self._provider_desc.setWordWrap(True)
-        self._provider_desc.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; color: #58606c;"
-        )
         banner_layout.addWidget(self._provider_desc)
         layout.addWidget(self._status_banner)
 
-        # Controls bar: Provider | Context Scope | Enterprise | Consent Checkbox
+        # Controls card: Provider | Context Scope | Enterprise
+        controls_card = QFrame()
+        controls_card.setObjectName("SectionCard")
+        controls_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        controls_outer = QVBoxLayout(controls_card)
+        controls_outer.setContentsMargins(SPACING.md, SPACING.sm, SPACING.md, SPACING.sm)
+        controls_outer.setSpacing(SPACING.sm)
+
         controls_row = QHBoxLayout()
         controls_row.setSpacing(SPACING.sm)
 
-        controls_row.addWidget(QLabel("Provider:"))
+        prov_lbl = QLabel("Provider:")
+        prov_lbl.setObjectName("SecondaryLabel")
+        controls_row.addWidget(prov_lbl)
         self._provider_combo = QComboBox()
         self._provider_combo.setObjectName("AiProviderCombo")
         self._provider_combo.currentIndexChanged.connect(self._on_provider_changed)
         controls_row.addWidget(self._provider_combo, 2)
 
-        controls_row.addWidget(QLabel("Context:"))
+        scope_lbl = QLabel("Context:")
+        scope_lbl.setObjectName("SecondaryLabel")
+        controls_row.addWidget(scope_lbl)
         self._scope_combo = QComboBox()
         self._scope_combo.setObjectName("AiScopeCombo")
         for scope in AiContextScope:
@@ -187,13 +199,22 @@ class AiAssistantPage(QWidget):
             self._scope_combo.addItem(CONTEXT_SCOPE_LABELS[scope], scope.value)
         controls_row.addWidget(self._scope_combo, 1)
 
-        controls_row.addWidget(QLabel("Enterprise:"))
+        ent_lbl = QLabel("Enterprise:")
+        ent_lbl.setObjectName("SecondaryLabel")
+        controls_row.addWidget(ent_lbl)
         self._enterprise_combo = QComboBox()
         self._enterprise_combo.setObjectName("AiEnterpriseCombo")
         self._enterprise_combo.addItem("All / General (No Enterprise)", "")
         self._enterprise_combo.currentIndexChanged.connect(self._on_enterprise_changed)
         controls_row.addWidget(self._enterprise_combo, 2)
-        layout.addLayout(controls_row)
+        controls_outer.addLayout(controls_row)
+
+        self._consent_banner = Banner(
+            "External cloud AI requires explicit consent before any authorized context leaves this device.",
+            tone="warning",
+        )
+        self._consent_banner.hide()
+        controls_outer.addWidget(self._consent_banner)
 
         self._consent_checkbox = QCheckBox(
             "I explicitly consent to sending authorized context to the selected external cloud AI provider"
@@ -201,7 +222,8 @@ class AiAssistantPage(QWidget):
         self._consent_checkbox.setObjectName("AiExternalConsentCheckbox")
         self._consent_checkbox.setChecked(False)
         self._consent_checkbox.hide()
-        layout.addWidget(self._consent_checkbox)
+        controls_outer.addWidget(self._consent_checkbox)
+        layout.addWidget(controls_card)
 
         # Error / Loading banner
         self._error_banner = QLabel("")
@@ -218,50 +240,73 @@ class AiAssistantPage(QWidget):
         # Main splitter: Conversation History | Chat View + Composer
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        history_panel = QFrame()
-        hist_layout = QVBoxLayout(history_panel)
-        hist_layout.setContentsMargins(0, 0, SPACING.xs, 0)
-        hist_layout.setSpacing(SPACING.xs)
-        hist_title = QLabel("Conversation History")
-        hist_title.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_sm}px; font-weight: {TYPOGRAPHY.weight_semibold};"
-        )
-        hist_layout.addWidget(hist_title)
+        history_card = SectionCard("Conversation History")
+        history_card.setMinimumWidth(260)
+
+        self._history_filter_combo = QComboBox()
+        self._history_filter_combo.setObjectName("AiHistoryFilterCombo")
+        self._history_filter_combo.addItem("Selected Enterprise", "enterprise")
+        self._history_filter_combo.addItem("All My Chats", "all")
+        self._history_filter_combo.currentIndexChanged.connect(self._on_history_filter_changed)
+        history_card.body_layout.addWidget(self._history_filter_combo)
+
         self._history_list = QListWidget()
         self._history_list.setObjectName("AiHistoryList")
-        self._history_list.setMinimumWidth(200)
+        self._history_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._history_list.setWordWrap(True)
         self._history_list.currentRowChanged.connect(self._on_conversation_selected)
-        hist_layout.addWidget(self._history_list, 1)
-        splitter.addWidget(history_panel)
+        history_card.body_layout.addWidget(self._history_list, 1)
 
-        chat_panel = QFrame()
-        chat_layout = QVBoxLayout(chat_panel)
-        chat_layout.setContentsMargins(SPACING.xs, 0, 0, 0)
-        chat_layout.setSpacing(SPACING.sm)
+        self._history_hint = QLabel("Isolated per user and enterprise.")
+        self._history_hint.setObjectName("MutedLabel")
+        self._history_hint.setStyleSheet(f"font-size: {TYPOGRAPHY.size_xs}px;")
+        history_card.body_layout.addWidget(self._history_hint)
+        splitter.addWidget(history_card)
+
+        chat_card = SectionCard()
+        chat_card.setMinimumWidth(460)
 
         self._chat_view = QTextBrowser()
         self._chat_view.setObjectName("AiChatView")
         self._chat_view.setReadOnly(True)
         self._chat_view.setOpenExternalLinks(False)
-        chat_layout.addWidget(self._chat_view, 1)
+        self._chat_view.setFrameShape(QFrame.Shape.NoFrame)
+        chat_card.body_layout.addWidget(self._chat_view, 1)
 
         # Quick prompt shortcuts
         quick_row = QHBoxLayout()
         quick_row.setSpacing(SPACING.xs)
         for label, scope, prompt in (
-            ("Explain Financials", AiContextScope.FINANCIAL_SUMMARY, "Explain the financial summary and cash flow."),
-            ("Explain Forecast", AiContextScope.FORECAST, "Explain the latest cash-flow forecast and accuracy metrics."),
-            ("Explain Risk", AiContextScope.RISK, "Explain the latest risk score, factors, and recommendations."),
-            ("Help: Backups", AiContextScope.GENERAL, "How do encrypted backups and recovery keys work?"),
+            (
+                "Explain Financials",
+                AiContextScope.FINANCIAL_SUMMARY,
+                "Explain the financial summary and cash flow.",
+            ),
+            (
+                "Explain Forecast",
+                AiContextScope.FORECAST,
+                "Explain the latest cash-flow forecast and accuracy metrics.",
+            ),
+            (
+                "Explain Risk",
+                AiContextScope.RISK,
+                "Explain the latest risk score, factors, and recommendations.",
+            ),
+            (
+                "Help: Backups",
+                AiContextScope.GENERAL,
+                "How do encrypted backups and recovery keys work?",
+            ),
         ):
             btn = QPushButton(label)
             btn.setObjectName("ChipButton")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(
                 lambda checked=False, s=scope, p=prompt: self._apply_quick_prompt(s, p)
             )
             quick_row.addWidget(btn)
         quick_row.addStretch()
-        chat_layout.addLayout(quick_row)
+        chat_card.body_layout.addLayout(quick_row)
 
         # Prompt composer
         composer = QHBoxLayout()
@@ -276,13 +321,15 @@ class AiAssistantPage(QWidget):
 
         self._send_btn = QPushButton("Send")
         self._send_btn.setObjectName("PrimaryButton")
+        self._send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._send_btn.clicked.connect(self._send_prompt)
         composer.addWidget(self._send_btn)
-        chat_layout.addLayout(composer)
+        chat_card.body_layout.addLayout(composer)
 
-        splitter.addWidget(chat_panel)
+        splitter.addWidget(chat_card)
+        splitter.setSizes([275, 810])
         splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 4)
+        splitter.setStretchFactor(1, 3)
         layout.addWidget(splitter, 1)
 
         self._style_static_banners()
@@ -310,13 +357,16 @@ class AiAssistantPage(QWidget):
         self._enterprise_combo.blockSignals(True)
         self._enterprise_combo.clear()
         self._enterprise_combo.addItem("All / General (No Enterprise)", "")
+        self._enterprise_names.clear()
         try:
             enterprises = self._services.enterprises.list_enterprises(self._actor, limit=500)
         except AuthorizationError:
             enterprises = []
         selected_idx = 0
         for idx, ent in enumerate(enterprises, start=1):
-            self._enterprise_combo.addItem(f"{ent.code} — {ent.name}", ent.id)
+            label = f"{ent.code} - {ent.name}"
+            self._enterprise_names[ent.id] = label
+            self._enterprise_combo.addItem(label, ent.id)
             if ent.id == current_ent:
                 selected_idx = idx
         self._enterprise_combo.setCurrentIndex(selected_idx)
@@ -333,6 +383,9 @@ class AiAssistantPage(QWidget):
     def _selected_provider_id(self) -> str | None:
         raw = str(self._provider_combo.currentData() or "").strip()
         return raw or None
+
+    def _filter_by_enterprise(self) -> bool:
+        return str(self._history_filter_combo.currentData() or "enterprise") != "all"
 
     def _on_provider_changed(self) -> None:
         if self._services is None:
@@ -357,6 +410,9 @@ class AiAssistantPage(QWidget):
         self._style_static_banners()
         self._render_messages()
 
+    def _on_history_filter_changed(self) -> None:
+        self._refresh_conversations()
+
     def _update_provider_banner(self) -> None:
         if self._services is None:
             return
@@ -372,30 +428,43 @@ class AiAssistantPage(QWidget):
             tag = "MODEL UNAVAILABLE"
             color = p.danger.hex()
 
-        self._provider_badge.setText(f"{info.display_name} — [{tag}]")
+        self._provider_badge.setText(f"{info.display_name} - [{tag}]")
         self._provider_badge.setStyleSheet(
             f"font-size: {TYPOGRAPHY.size_sm}px; font-weight: {TYPOGRAPHY.weight_semibold}; "
             f"color: {color};"
         )
         self._provider_desc.setText(f"{info.description}  {ADVISORY_DISCLAIMER}")
+        self._consent_banner.setVisible(info.requires_consent)
         self._consent_checkbox.setVisible(info.requires_consent)
 
     def _refresh_conversations(self) -> None:
         if self._services is None or self._actor is None:
             return
+        by_ent = self._filter_by_enterprise()
         ent_id = self._selected_enterprise_id()
         self._conversations = self._services.ai.list_conversations(
             self._actor,
             enterprise_id=ent_id,
-            filter_by_enterprise=True,
+            filter_by_enterprise=by_ent,
             limit=50,
         )
         self._history_list.blockSignals(True)
         self._history_list.clear()
         selected_row = -1
         for idx, conv in enumerate(self._conversations):
-            item = QListWidgetItem(conv.title)
-            item.setToolTip(f"Scope: {conv.context_scope.value}\nUpdated: {conv.updated_at}")
+            sub_parts = [humanize_label(conv.context_scope.value)]
+            if not by_ent:
+                ent_tag = (
+                    self._enterprise_names.get(conv.enterprise_id, conv.enterprise_id[:8])
+                    if conv.enterprise_id
+                    else "General"
+                )
+                sub_parts.append(ent_tag)
+            item = QListWidgetItem(f"{conv.title}\n{' | '.join(sub_parts)}")
+            item.setToolTip(
+                f"Scope: {CONTEXT_SCOPE_LABELS[conv.context_scope]}\n"
+                f"Updated: {format_datetime_human(conv.updated_at)}"
+            )
             item.setData(Qt.ItemDataRole.UserRole, conv.id)
             self._history_list.addItem(item)
             if conv.id == self._active_conversation_id:
@@ -404,19 +473,38 @@ class AiAssistantPage(QWidget):
             self._history_list.setCurrentRow(selected_row)
         self._history_list.blockSignals(False)
 
+        if by_ent:
+            self._history_hint.setText(
+                f"{len(self._conversations)} chat(s) in selected scope."
+            )
+        else:
+            self._history_hint.setText(
+                f"{len(self._conversations)} total chat(s) for your account."
+            )
+
     def _on_conversation_selected(self, row: int) -> None:
         if self._services is None or self._actor is None:
             return
         if not (0 <= row < len(self._conversations)):
             return
         conv = self._conversations[row]
+        if not self._filter_by_enterprise() and conv.enterprise_id != self._selected_enterprise_id():
+            # Sync enterprise selector when user picks a chat from "All My Chats".
+            target = conv.enterprise_id or ""
+            for idx in range(self._enterprise_combo.count()):
+                if str(self._enterprise_combo.itemData(idx) or "") == target:
+                    self._enterprise_combo.blockSignals(True)
+                    self._enterprise_combo.setCurrentIndex(idx)
+                    self._enterprise_combo.blockSignals(False)
+                    break
+
         self._active_conversation_id = conv.id
         self._clear_error()
         try:
             self._messages = self._services.ai.get_messages(
                 self._actor,
                 conv.id,
-                enterprise_id=self._selected_enterprise_id(),
+                enterprise_id=conv.enterprise_id,
             )
         except (ValueError, AuthorizationError) as exc:
             self._show_error(str(exc))
@@ -436,6 +524,19 @@ class AiAssistantPage(QWidget):
     def _clear_conversation(self) -> None:
         if self._services is None or self._actor is None:
             return
+        if not self._messages and self._active_conversation_id is None:
+            self._render_messages()
+            return
+        if self._messages:
+            reply = QMessageBox.question(
+                self,
+                "Clear Conversation",
+                "Remove all messages from this conversation?\n\nThis action cannot be undone.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
         if self._active_conversation_id is None:
             self._messages = []
             self._render_messages()
@@ -556,17 +657,40 @@ class AiAssistantPage(QWidget):
         if not self._messages:
             self._chat_view.setHtml(
                 f"""
-                <div style="font-family: {TYPOGRAPHY.family}; padding: 18px; color: {p.text_secondary.hex()};">
-                    <h3 style="margin-top: 0; color: {p.primary.hex()};">Ready to assist offline</h3>
-                    <p>Ask a question about an enterprise's financial summary, cash-flow forecast,
-                    risk assessment, report snapshot, or GramCred usage.</p>
-                    <ul>
-                        <li><b>Offline Grounded Explainer</b> works 100% locally using real,
-                        authorized GramCred data — never fabricated figures.</li>
-                        <li><b>Generative LLM providers</b> remain clearly marked unavailable or
-                        require explicit consent before any external data leaves this device.</li>
-                        <li>All recommendations are <b>advisory only</b> and require human review.</li>
-                    </ul>
+                <div style="font-family: {TYPOGRAPHY.family}; padding: 20px; color: {p.text_secondary.hex()};">
+                    <h2 style="margin-top: 0; margin-bottom: 6px; color: {p.primary.hex()}; font-size: 18px;">
+                        Ready to assist offline
+                    </h2>
+                    <p style="margin-top: 0; margin-bottom: 14px; font-size: 13px;">
+                        Select a context scope and enterprise above to inspect authorized financial
+                        records, cash-flow forecasts, risk scores, or offline GramCred documentation.
+                    </p>
+                    <table cellpadding="10" cellspacing="6" width="100%">
+                        <tr>
+                            <td style="background-color: {p.success_subtle.hex()}; border-left: 3px solid {p.success.hex()};">
+                                <b style="color: {p.success.hex()};">Facts &amp; Calculations</b><br/>
+                                <span style="font-size: 12px; color: {p.text_primary.hex()};">
+                                    Offline Grounded Explainer reads live authorized database records.
+                                    No figures are fabricated.
+                                </span>
+                            </td>
+                            <td style="background-color: {p.warning_subtle.hex()}; border-left: 3px solid {p.warning.hex()};">
+                                <b style="color: {p.warning.hex()};">Advisory Only</b><br/>
+                                <span style="font-size: 12px; color: {p.text_primary.hex()};">
+                                    All interpretations are decision support only and require human review.
+                                </span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="background-color: {p.surface_sunken.hex()}; border-left: 3px solid {p.border.hex()};">
+                                <b style="color: {p.text_primary.hex()};">Model Availability &amp; Privacy</b><br/>
+                                <span style="font-size: 12px; color: {p.text_secondary.hex()};">
+                                    Generative local LLM runtimes remain honestly marked unavailable until configured.
+                                    External cloud providers are blocked without explicit consent.
+                                </span>
+                            </td>
+                        </tr>
+                    </table>
                 </div>
                 """
             )
@@ -575,39 +699,52 @@ class AiAssistantPage(QWidget):
         blocks: list[str] = [
             f"<div style='font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; color: {p.text_primary.hex()};'>"
         ]
+        # Use single-cell HTML tables per bubble so Qt's RichText engine paints
+        # solid backgrounds and uniform padding cleanly in Light and Dark modes.
         for msg in self._messages:
+            ts = html.escape(format_datetime_human(msg.created_at))
             if msg.role == AiMessageRole.USER:
                 blocks.append(
-                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    f"background: {p.primary_subtle.hex()}; border-left: 3px solid {p.primary.hex()};'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: {p.primary.hex()};'>"
-                    f"You &bull; scope: {html.escape(msg.context_scope.value)}</div>"
-                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{html.escape(msg.content)}</div>"
-                    "</div>"
+                    "<table width='100%' cellspacing='0' cellpadding='0' style='margin: 6px 0;'>"
+                    "<tr><td width='48'></td>"
+                    f"<td style='background-color: {p.primary_subtle.hex()}; "
+                    f"border-left: 3px solid {p.primary.hex()}; padding: 10px 14px;'>"
+                    f"<p style='margin: 0 0 4px 0; font-size: 11px; font-weight: 600; color: {p.primary.hex()};'>"
+                    f"YOU &bull; SCOPE: {html.escape(humanize_label(msg.context_scope.value)).upper()} "
+                    f"&bull; {ts}</p>"
+                    f"<p style='margin: 0; color: {p.text_primary.hex()}; line-height: 1.5;'>"
+                    f"{html.escape(msg.content)}</p>"
+                    "</td></tr></table>"
                 )
             elif msg.role == AiMessageRole.ERROR:
                 blocks.append(
-                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    f"background: {p.danger_subtle.hex()}; border-left: 3px solid {p.danger.hex()};'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: {p.danger.hex()};'>"
-                    f"Error ({html.escape(msg.error_code or 'error')}) &bull; "
-                    f"{html.escape(msg.provider_name)}</div>"
-                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{html.escape(msg.content)}</div>"
-                    "</div>"
+                    "<table width='100%' cellspacing='0' cellpadding='0' style='margin: 6px 0;'>"
+                    f"<tr><td style='background-color: {p.danger_subtle.hex()}; "
+                    f"border-left: 3px solid {p.danger.hex()}; padding: 10px 14px;'>"
+                    f"<p style='margin: 0 0 4px 0; font-size: 11px; font-weight: 600; color: {p.danger.hex()};'>"
+                    f"PROVIDER ERROR ({html.escape(msg.error_code or 'error')}) &bull; "
+                    f"{html.escape(msg.provider_name)} &bull; {ts}</p>"
+                    f"<p style='margin: 0; color: {p.text_primary.hex()}; line-height: 1.5;'>"
+                    f"{html.escape(msg.content)}</p>"
+                    "</td><td width='36'></td></tr></table>"
                 )
             else:
                 advisory_tag = " &bull; ADVISORY ONLY" if msg.is_advisory else ""
-                body_html = render_markdown_to_html(msg.content)
+                body_html = render_markdown_to_html(msg.content, palette=p)
                 blocks.append(
-                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    f"background: {p.success_subtle.hex()}; border-left: 3px solid {p.success.hex()};'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: {p.success.hex()};'>"
-                    f"{html.escape(msg.provider_name or 'AI Assistant')} "
-                    f"({html.escape(msg.model_version)}){advisory_tag}</div>"
-                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{body_html}</div>"
-                    "</div>"
+                    "<table width='100%' cellspacing='0' cellpadding='0' style='margin: 6px 0;'>"
+                    f"<tr><td style='background-color: {p.surface_sunken.hex()}; "
+                    f"border-left: 3px solid {p.success.hex()}; padding: 12px 14px;'>"
+                    f"<p style='margin: 0 0 6px 0; font-size: 11px; font-weight: 600; color: {p.success.hex()};'>"
+                    f"{html.escape(msg.provider_name or 'AI Assistant').upper()} "
+                    f"({html.escape(msg.model_version)}){advisory_tag} &bull; {ts}</p>"
+                    f"{body_html}"
+                    f"<p style='margin: 8px 0 0 0; font-size: 10px; color: {p.text_tertiary.hex()};'>"
+                    f"Source scope: {html.escape(CONTEXT_SCOPE_LABELS[msg.context_scope])} "
+                    f"&bull; Rule-based decision support grounded in authorized local records."
+                    "</p></td><td width='28'></td></tr></table>"
                 )
         blocks.append("</div>")
         self._chat_view.setHtml("\n".join(blocks))
         sb = self._chat_view.verticalScrollBar()
-        sb.setValue(sb.maximum())
+        sb.setValue(0 if len(self._messages) <= 2 else sb.maximum())

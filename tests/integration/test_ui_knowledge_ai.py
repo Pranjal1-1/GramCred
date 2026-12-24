@@ -214,8 +214,16 @@ class TestKnowledgeAndAiUi:
         assert page._error_banner.isVisibleTo(page)
         assert "consent" in page._error_banner.text().lower()
 
-        # Clear conversation removes messages cleanly.
-        QTest.mouseClick(page._clear_btn, Qt.MouseButton.LeftButton)
+        # Clear conversation removes messages cleanly after confirmation.
+        from PySide6.QtWidgets import QMessageBox
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(
+                QMessageBox,
+                "question",
+                lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+            )
+            QTest.mouseClick(page._clear_btn, Qt.MouseButton.LeftButton)
         assert "Ready to assist offline" in page._chat_view.toPlainText()
 
         # RBAC check: restricted actor sees permission denied banner.

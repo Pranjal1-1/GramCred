@@ -1,7 +1,8 @@
-"""Offline Knowledge Center page.
+"""Offline Knowledge Center page — Calm Precision Fintech redesign.
 
-Provides fully offline, searchable documentation with category navigation,
-article listing, formatted reading view, and clickable related articles.
+Provides fully offline, searchable documentation with summary KPIs, category
+navigation, article listing, formatted reading view, and non-truncating
+related-article links.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -33,7 +35,11 @@ from gramcred.domain.entities.knowledge import (
 )
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
-from gramcred.presentation.design_system.components.widgets import StatusBadge
+from gramcred.presentation.design_system.components.widgets import (
+    KpiCard,
+    SectionCard,
+    StatusBadge,
+)
 from gramcred.presentation.design_system.tokens import (
     LIGHT_PALETTE,
     SPACING,
@@ -46,21 +52,54 @@ if TYPE_CHECKING:
     from gramcred.presentation.services import AppServices
 
 
-def _inline_md_to_html(text: str) -> str:
+def _inline_md_to_html(text: str, palette: ColorPalette | None = None) -> str:
     """Safely convert inline bold, italic, and code markdown spans to HTML."""
     escaped = html.escape(text)
-    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    if palette is not None:
+        code_style = (
+            f"background-color: {palette.surface_sunken.hex()}; "
+            f"color: {palette.primary.hex()}; "
+            f"font-family: {TYPOGRAPHY.family_mono}; "
+            f"font-size: {TYPOGRAPHY.size_sm}px; "
+            "padding: 1px 4px;"
+        )
+        escaped = re.sub(
+            r"`([^`]+)`",
+            lambda m: f"<code style='{code_style}'>{m.group(1)}</code>",
+            escaped,
+        )
+    else:
+        escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
     escaped = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"_([^_]+)_", r"<i>\1</i>", escaped)
     return escaped
 
 
-def render_markdown_to_html(markdown_text: str) -> str:
+def render_markdown_to_html(
+    markdown_text: str,
+    *,
+    palette: ColorPalette | None = None,
+) -> str:
     """Convert GramCred's offline article markdown subset to safe HTML."""
     lines = markdown_text.splitlines()
     out: list[str] = []
     in_ul = False
     in_ol = False
+
+    h1_style = f"color: {palette.text_primary.hex()}; margin-top: 10px; margin-bottom: 6px;" if palette else ""
+    h2_style = (
+        f"color: {palette.text_primary.hex()}; font-size: 15px; "
+        "margin-top: 14px; margin-bottom: 4px;"
+        if palette
+        else ""
+    )
+    h3_style = (
+        f"color: {palette.primary.hex()}; font-size: 13px; "
+        "margin-top: 10px; margin-bottom: 3px;"
+        if palette
+        else ""
+    )
+    p_style = "margin-top: 4px; margin-bottom: 8px; line-height: 1.55;"
 
     def _close_lists() -> None:
         nonlocal in_ul, in_ol
@@ -78,33 +117,37 @@ def render_markdown_to_html(markdown_text: str) -> str:
             continue
         if line.startswith("### "):
             _close_lists()
-            out.append(f"<h3>{_inline_md_to_html(line[4:])}</h3>")
+            out.append(f"<h3 style='{h3_style}'>{_inline_md_to_html(line[4:], palette)}</h3>")
         elif line.startswith("## "):
             _close_lists()
-            out.append(f"<h2>{_inline_md_to_html(line[3:])}</h2>")
+            out.append(f"<h2 style='{h2_style}'>{_inline_md_to_html(line[3:], palette)}</h2>")
         elif line.startswith("# "):
             _close_lists()
-            out.append(f"<h1>{_inline_md_to_html(line[2:])}</h1>")
+            out.append(f"<h1 style='{h1_style}'>{_inline_md_to_html(line[2:], palette)}</h1>")
         elif line.startswith("- "):
             if in_ol:
                 out.append("</ol>")
                 in_ol = False
             if not in_ul:
-                out.append("<ul>")
+                out.append("<ul style='margin-top: 2px; margin-bottom: 8px;'>")
                 in_ul = True
-            out.append(f"<li>{_inline_md_to_html(line[2:])}</li>")
+            out.append(
+                f"<li style='margin-bottom: 3px;'>{_inline_md_to_html(line[2:], palette)}</li>"
+            )
         elif re.match(r"^\d+\.\s+", line):
             if in_ul:
                 out.append("</ul>")
                 in_ul = False
             if not in_ol:
-                out.append("<ol>")
+                out.append("<ol style='margin-top: 2px; margin-bottom: 8px;'>")
                 in_ol = True
             item_text = re.sub(r"^\d+\.\s+", "", line)
-            out.append(f"<li>{_inline_md_to_html(item_text)}</li>")
+            out.append(
+                f"<li style='margin-bottom: 3px;'>{_inline_md_to_html(item_text, palette)}</li>"
+            )
         else:
             _close_lists()
-            out.append(f"<p>{_inline_md_to_html(line)}</p>")
+            out.append(f"<p style='{p_style}'>{_inline_md_to_html(line, palette)}</p>")
 
     _close_lists()
     return "\n".join(out)
@@ -129,8 +172,10 @@ class KnowledgePage(QWidget):
         self._refresh_articles()
 
     def apply_theme(self, palette: ColorPalette) -> None:
-        """Re-render theme-reactive HTML, empty state, and badges."""
+        """Re-render theme-reactive HTML, KPIs, empty state, and badges."""
         self._palette = palette
+        for card in self._kpi_cards:
+            card.apply_theme(palette)
         self._empty_state.apply_theme(palette)
         if self._active_article is not None:
             self._display_article(self._active_article)
@@ -159,13 +204,49 @@ class KnowledgePage(QWidget):
 
         header = PageHeader(
             title="Knowledge Center",
-            subtitle="Offline guides for financials, forecasting, risk, enterprises, and troubleshooting",
+            subtitle="Offline documentation covering financials, forecasting, risk, enterprises, and troubleshooting",
         )
         self._offline_badge = StatusBadge("Offline Ready", tone="success")
         header.add_action(self._offline_badge)
         layout.addWidget(header)
 
-        # Search bar
+        # Compact knowledge overview KPI strip
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(SPACING.md)
+        self._articles_kpi = KpiCard(
+            "Bundled Guides",
+            "0",
+            hint="Stored locally with the app",
+            icon_name="knowledge",
+            accent_tone="primary",
+        )
+        self._categories_kpi = KpiCard(
+            "Topic Categories",
+            "0",
+            hint="Structured documentation",
+            icon_name="reports",
+            accent_tone="info",
+        )
+        self._offline_kpi = KpiCard(
+            "Offline Access",
+            "Local Only",
+            hint="Zero internet required",
+            icon_name="shield_check",
+            accent_tone="success",
+        )
+        self._kpi_cards = (self._articles_kpi, self._categories_kpi, self._offline_kpi)
+        for card in self._kpi_cards:
+            kpi_row.addWidget(card)
+        layout.addLayout(kpi_row)
+
+        # Search toolbar card
+        search_card = QFrame()
+        search_card.setObjectName("SectionCard")
+        search_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        search_vbox = QVBoxLayout(search_card)
+        search_vbox.setContentsMargins(SPACING.md, SPACING.sm, SPACING.md, SPACING.sm)
+        search_vbox.setSpacing(SPACING.xs)
+
         search_row = QHBoxLayout()
         search_row.setSpacing(SPACING.sm)
         self._search_input = QLineEdit()
@@ -181,81 +262,80 @@ class KnowledgePage(QWidget):
         self._clear_btn.setObjectName("SecondaryButton")
         self._clear_btn.clicked.connect(self._clear_filters)
         search_row.addWidget(self._clear_btn)
-        layout.addLayout(search_row)
+        search_vbox.addLayout(search_row)
 
         self._result_summary = QLabel("")
         self._result_summary.setObjectName("MutedLabel")
         self._result_summary.setStyleSheet(f"font-size: {TYPOGRAPHY.size_xs}px;")
-        layout.addWidget(self._result_summary)
+        search_vbox.addWidget(self._result_summary)
+        layout.addWidget(search_card)
 
         # Three-pane content splitter: Categories | Article List | Reading View
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
         # Pane 1: Categories
-        cat_panel = QFrame()
-        cat_layout = QVBoxLayout(cat_panel)
-        cat_layout.setContentsMargins(0, 0, SPACING.xs, 0)
-        cat_layout.setSpacing(SPACING.xs)
-        cat_title = QLabel("Categories")
-        cat_title.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_sm}px; font-weight: {TYPOGRAPHY.weight_semibold};"
-        )
-        cat_layout.addWidget(cat_title)
+        cat_card = SectionCard("Categories")
+        cat_card.setMinimumWidth(248)
         self._category_list = QListWidget()
         self._category_list.setObjectName("KnowledgeCategoryList")
-        self._category_list.setMinimumWidth(224)
         self._category_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._category_list.setWordWrap(True)
         self._category_list.currentItemChanged.connect(self._on_category_changed)
-        cat_layout.addWidget(self._category_list, 1)
-        splitter.addWidget(cat_panel)
+        cat_card.body_layout.addWidget(self._category_list, 1)
+        splitter.addWidget(cat_card)
 
         # Pane 2: Article List
-        list_panel = QFrame()
-        list_layout = QVBoxLayout(list_panel)
-        list_layout.setContentsMargins(SPACING.xs, 0, SPACING.xs, 0)
-        list_layout.setSpacing(SPACING.xs)
-        list_title = QLabel("Articles")
-        list_title.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_sm}px; font-weight: {TYPOGRAPHY.weight_semibold};"
-        )
-        list_layout.addWidget(list_title)
+        list_card = SectionCard("Articles")
+        list_card.setMinimumWidth(260)
         self._article_list = QListWidget()
         self._article_list.setObjectName("KnowledgeArticleList")
-        self._article_list.setMinimumWidth(240)
         self._article_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._article_list.setWordWrap(True)
         self._article_list.currentRowChanged.connect(self._on_article_row_changed)
-        list_layout.addWidget(self._article_list, 1)
-        splitter.addWidget(list_panel)
+        list_card.body_layout.addWidget(self._article_list, 1)
+        splitter.addWidget(list_card)
 
-        # Pane 3: Reading View + Related Links
-        reader_panel = QFrame()
-        reader_layout = QVBoxLayout(reader_panel)
-        reader_layout.setContentsMargins(SPACING.xs, 0, 0, 0)
-        reader_layout.setSpacing(SPACING.sm)
+        # Pane 3: Reading View + Related Guides
+        reader_card = SectionCard()
+        reader_card.setMinimumWidth(400)
 
         self._empty_state = EmptyState(
-            icon_char="\u2609",
+            icon_char="knowledge",
             title="No matching articles",
-            message="Try a different keyword or clear the category filter to browse all offline guides.",
+            message="No offline guides matched your current search or category filter. Clear filters to browse all topics.",
+            action_label="Reset Filters",
         )
-        reader_layout.addWidget(self._empty_state, 1)
+        self._empty_state.action_requested.connect(self._clear_filters)
+        reader_card.body_layout.addWidget(self._empty_state, 1)
 
         self._reader = QTextBrowser()
         self._reader.setObjectName("KnowledgeArticleReader")
         self._reader.setOpenExternalLinks(False)
         self._reader.setReadOnly(True)
-        self._reader.setMinimumWidth(360)
-        reader_layout.addWidget(self._reader, 1)
+        self._reader.setFrameShape(QFrame.Shape.NoFrame)
+        reader_card.body_layout.addWidget(self._reader, 1)
 
-        self._related_container = QWidget()
-        self._related_layout = QHBoxLayout(self._related_container)
-        self._related_layout.setContentsMargins(0, 0, 0, 0)
-        self._related_layout.setSpacing(SPACING.xs)
-        reader_layout.addWidget(self._related_container)
+        self._related_container = QFrame()
+        self._related_container.setObjectName("RelatedGuidesBox")
+        related_outer = QVBoxLayout(self._related_container)
+        related_outer.setContentsMargins(0, SPACING.sm, 0, 0)
+        related_outer.setSpacing(SPACING.xs)
+        related_heading = QLabel("RELATED GUIDES")
+        related_heading.setObjectName("MutedLabel")
+        related_heading.setStyleSheet(
+            f"font-size: {TYPOGRAPHY.size_xs}px; font-weight: {TYPOGRAPHY.weight_semibold};"
+        )
+        related_outer.addWidget(related_heading)
 
-        splitter.addWidget(reader_panel)
+        self._related_grid = QGridLayout()
+        self._related_grid.setContentsMargins(0, 0, 0, 0)
+        self._related_grid.setHorizontalSpacing(SPACING.sm)
+        self._related_grid.setVerticalSpacing(SPACING.xs)
+        related_outer.addLayout(self._related_grid)
+        reader_card.body_layout.addWidget(self._related_container)
+
+        splitter.addWidget(reader_card)
+        splitter.setSizes([255, 290, 560])
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
         splitter.setStretchFactor(2, 4)
@@ -266,11 +346,15 @@ class KnowledgePage(QWidget):
         self._category_list.clear()
 
         total = self._service.total_articles()
+        categories = self._service.list_categories()
+        self._articles_kpi.set_value(str(total))
+        self._categories_kpi.set_value(str(len(categories)))
+
         all_item = QListWidgetItem(f"All Topics ({total})")
         all_item.setData(Qt.ItemDataRole.UserRole, "")
         self._category_list.addItem(all_item)
 
-        for cat, label, count in self._service.list_categories():
+        for cat, label, count in categories:
             item = QListWidgetItem(f"{label} ({count})")
             # Store plain string value (never raw StrEnum) for safe QVariant marshaling.
             item.setData(Qt.ItemDataRole.UserRole, cat.value)
@@ -307,8 +391,10 @@ class KnowledgePage(QWidget):
             if self._selected_category is not None
             else "All Topics"
         )
+        q_note = f" matching '{query.strip()}'" if query.strip() else ""
         self._result_summary.setText(
-            f"Showing {len(self._articles)} article(s) in {cat_label} — stored locally for offline use"
+            f"Showing {len(self._articles)} of {self._service.total_articles()} article(s) "
+            f"in {cat_label}{q_note} - stored locally for offline use"
         )
 
         self._article_list.blockSignals(True)
@@ -363,35 +449,35 @@ class KnowledgePage(QWidget):
         p = self._palette
         cat_label = html.escape(CATEGORY_LABELS[article.category])
         tags_html = " ".join(
-            f"<span style='background: {p.primary_subtle.hex()}; color: {p.primary.hex()}; "
-            f"padding: 2px 6px; border-radius: 4px; font-size: 11px;'>"
+            f"<span style='background-color: {p.primary_subtle.hex()}; color: {p.primary.hex()}; "
+            f"padding: 2px 7px; font-size: 11px;'>"
             f"{html.escape(tag)}</span>"
             for tag in article.tags
         )
-        body_html = render_markdown_to_html(article.body_markdown)
+        body_html = render_markdown_to_html(article.body_markdown, palette=p)
         doc_html = f"""
-        <div style="font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; line-height: 1.55; color: {p.text_primary.hex()};">
-            <p style="font-size: 11px; color: {p.primary.hex()}; font-weight: 600; margin-bottom: 4px;">
-                {cat_label} &bull; Offline Guide &bull; Updated {html.escape(article.updated_on)}
+        <div style="font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; line-height: 1.6; color: {p.text_primary.hex()};">
+            <p style="font-size: 11px; color: {p.primary.hex()}; font-weight: 600; margin-top: 0; margin-bottom: 4px;">
+                {cat_label.upper()} &bull; OFFLINE GUIDE &bull; UPDATED {html.escape(article.updated_on)}
             </p>
-            <h1 style="margin-top: 2px; margin-bottom: 6px; font-size: 20px; color: {p.text_primary.hex()};">
+            <h1 style="margin-top: 2px; margin-bottom: 6px; font-size: 21px; color: {p.text_primary.hex()};">
                 {html.escape(article.title)}
             </h1>
-            <p style="color: {p.text_secondary.hex()}; margin-top: 0; margin-bottom: 12px;">
-                <i>{html.escape(article.summary)}</i>
+            <p style="color: {p.text_secondary.hex()}; margin-top: 0; margin-bottom: 12px; font-size: 13px;">
+                {html.escape(article.summary)}
             </p>
             <hr style="border: none; border-top: 1px solid {p.border_subtle.hex()}; margin-bottom: 12px;" />
             {body_html}
             <hr style="border: none; border-top: 1px solid {p.border_subtle.hex()}; margin-top: 16px;" />
-            <p style="font-size: 11px; color: {p.text_secondary.hex()};"><b>Tags:</b> {tags_html}</p>
+            <p style="font-size: 11px; color: {p.text_secondary.hex()};"><b>Tags:</b>&nbsp;{tags_html}</p>
         </div>
         """
         self._reader.setHtml(doc_html)
         self._populate_related_buttons(article)
 
     def _clear_related_buttons(self) -> None:
-        while self._related_layout.count():
-            child = self._related_layout.takeAt(0)
+        while self._related_grid.count():
+            child = self._related_grid.takeAt(0)
             if child is None:
                 continue
             widget = child.widget()
@@ -404,18 +490,15 @@ class KnowledgePage(QWidget):
         if not related:
             self._related_container.hide()
             return
-        label = QLabel("Related:")
-        label.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; font-weight: {TYPOGRAPHY.weight_semibold};"
-        )
-        self._related_layout.addWidget(label)
-        for rel in related:
-            short = rel.title if len(rel.title) <= 28 else rel.title[:26].rstrip() + "…"
-            btn = QPushButton(short)
+        # Full-width stacked buttons avoid horizontal truncation and escape '&' mnemonics.
+        for idx, rel in enumerate(related):
+            btn_label = f"{rel.title}  ({CATEGORY_LABELS[rel.category]})".replace("&", "&&")
+            btn = QPushButton(btn_label)
             btn.setObjectName("ChipButton")
-            btn.setToolTip(rel.title)
+            btn.setToolTip(f"{CATEGORY_LABELS[rel.category]} - {rel.summary}")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet("text-align: left; padding: 5px 12px;")
             btn.clicked.connect(lambda checked=False, rid=rel.id: self.open_article_by_id(rid))
-            self._related_layout.addWidget(btn)
-        self._related_layout.addStretch()
+            self._related_grid.addWidget(btn, idx, 0)
+        self._related_grid.setColumnStretch(0, 1)
         self._related_container.show()

@@ -337,6 +337,23 @@ Decision:
 Consequences:
 GramCred now has a cohesive, high-contrast Light/Dark foundation ready for Stage C (Dashboard, Enterprises, Financials), Stage D (Forecasting, Risk, Analytics, Reports), and Stage E (Knowledge, AI Assistant, Documents, Admin, Settings) page redesigns.
 
+## ADR-028 — Stage E Knowledge Center, AI Assistant, Documents, Administration, and Settings redesign
+
+Status: Accepted
+
+Context:
+Following Stages B, C, and D under the Calm Precision Fintech design system, the remaining five application areas (Knowledge Center, AI Assistant, Documents, Administration, and Settings) needed visual parity, consistent Light/Dark theme reactivity, confirmation gates for sensitive/destructive actions, and improved information hierarchy without altering core services, security boundaries, or offline-first invariants.
+
+Decision:
+- **Knowledge Center (`knowledge.py`)**: Add compact KPI strip (bundled guides, topic categories, local offline access), carded search toolbar, styled markdown rendering with theme-reactive inline code chips, Reset Filters empty-state action, and full-width stacked Related Guides buttons (escaping `&` mnemonics to prevent truncation/underline artifacts).
+- **AI Assistant (`ai_assistant.py`)**: Add `"Selected Enterprise"` vs. `"All My Chats"` history filter (defaulting to selected enterprise to preserve strict isolation view), table-based HTML message bubbles for solid Light/Dark rendering, clear Facts/Advisory/Error visual differentiation, warning banner around the external consent checkbox, and confirmation dialog before clearing non-empty conversations. Preserves all honest unavailable-provider states, RBAC gates, and zero sensitive logging.
+- **Documents (`documents.py`)**: Add KPI strip (total documents, encrypted at rest count, storage size), search and MIME-type category filter, master-detail `Document Details` inspector with verified encryption badge (only shown as encrypted when `doc.encrypted` is `True`), wrapped 64-char SHA-256 fingerprint, and confirmation dialog before soft-archival. Keeps table column 3 as `"Yes"`/`"No"` for compatibility.
+- **Administration (`admin.py`)**: Upgrade Diagnostics with health KPIs (schema version, integrity, FK violations, open conflicts), record counts, and copyable sanitized JSON snapshot; upgrade Backups with KPIs, formatted sizes, and human timestamps; add confirmation dialogs before sync conflict resolution; add RBAC-gated **Audit Log** tab (formatting raw minor-unit summaries via `format_evidence_text`); and add RBAC-gated **Users & Roles** tab (strictly omitting password hashes, MFA secrets, and keys) plus read-only `ROLE_PERMISSIONS` matrix.
+- **Settings (`settings.py`)**: Organize genuinely implemented preferences into bounded scrollable cards (Appearance, Security & Encryption, Backup & Recovery, AI Assistant & Privacy, About GramCred), clearly distinguish Login Password vs. Recovery Key vs. Encryption Root Key, gate root key rotation behind an explicit confirmation dialog defaulting to `No`, and propagate `apply_theme(palette)` to Documents, Administration, and Settings inside `MainWindow._on_theme_changed()`.
+
+Consequences:
+All 12 GramCred pages now share the Calm Precision Fintech design system with full Light/Dark parity, confirmation-gated sensitive actions, honest offline/unavailable AI indicators, and zero secret exposure. Live multi-DPI (100%-200%) Windows desktop QA remains scoped to Stage F.
+
 ---
 
 Add new ADRs as the project evolves.

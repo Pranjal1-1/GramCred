@@ -8,6 +8,7 @@ migrations. Follows ADR-010 and ADR-013.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -24,13 +25,88 @@ from gramcred.infrastructure.database.migrations import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 logger = structlog.get_logger("gramcred.database")
 
 # Current schema version — driven by migrations.py
 SCHEMA_VERSION = LATEST_SCHEMA_VERSION
+
+_HOOK_LOCK = threading.RLock()
+_COMMIT_HOOKS: dict[int, list[Callable[[], None]]] = {}
+_BATCH_DEPTH: dict[int, int] = {}
+_BATCH_DIRTY: dict[int, bool] = {}
+
+
+def register_commit_hook(
+    conn: sqlite3.Connection,
+    callback: Callable[[], None],
+) -> None:
+    """Register a synchronous post-commit hook fired after top-level commits."""
+    conn_key = id(conn)
+    with _HOOK_LOCK:
+        hooks = _COMMIT_HOOKS.setdefault(conn_key, [])
+        if callback not in hooks:
+            hooks.append(callback)
+
+
+def unregister_commit_hook(
+    conn: sqlite3.Connection,
+    callback: Callable[[], None] | None = None,
+) -> None:
+    """Remove a registered commit hook (or all hooks for ``conn`` if None)."""
+    conn_key = id(conn)
+    with _HOOK_LOCK:
+        if callback is None:
+            _COMMIT_HOOKS.pop(conn_key, None)
+            _BATCH_DEPTH.pop(conn_key, None)
+            _BATCH_DIRTY.pop(conn_key, None)
+            return
+        hooks = _COMMIT_HOOKS.get(conn_key)
+        if not hooks:
+            return
+        _COMMIT_HOOKS[conn_key] = [h for h in hooks if h is not callback]
+        if not _COMMIT_HOOKS[conn_key]:
+            _COMMIT_HOOKS.pop(conn_key, None)
+
+
+def _fire_commit_hooks(conn: sqlite3.Connection) -> None:
+    """Fire registered commit hooks outside the SQLite transaction, or defer inside a batch."""
+    conn_key = id(conn)
+    with _HOOK_LOCK:
+        if _BATCH_DEPTH.get(conn_key, 0) > 0:
+            _BATCH_DIRTY[conn_key] = True
+            return
+        callbacks = list(_COMMIT_HOOKS.get(conn_key, ()))
+    for cb in callbacks:
+        cb()
+
+
+@contextmanager
+def batch_commit_hooks(conn: sqlite3.Connection) -> Iterator[None]:
+    """Coalesce multiple commits inside this block into one post-batch checkpoint flush.
+
+    Even if an exception is raised partway through, any already-committed rows
+    are still flushed in ``finally`` so committed state is never silently stranded.
+    """
+    conn_key = id(conn)
+    with _HOOK_LOCK:
+        _BATCH_DEPTH[conn_key] = _BATCH_DEPTH.get(conn_key, 0) + 1
+    try:
+        yield
+    finally:
+        callbacks: list[Callable[[], None]] = []
+        with _HOOK_LOCK:
+            depth = _BATCH_DEPTH.get(conn_key, 1) - 1
+            if depth <= 0:
+                _BATCH_DEPTH.pop(conn_key, None)
+                if _BATCH_DIRTY.pop(conn_key, False):
+                    callbacks = list(_COMMIT_HOOKS.get(conn_key, ()))
+            else:
+                _BATCH_DEPTH[conn_key] = depth
+        for cb in callbacks:
+            cb()
 
 
 def create_engine(
@@ -82,6 +158,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     else:
         if started_here and conn.in_transaction:
             conn.commit()
+            _fire_commit_hooks(conn)
 
 
 def get_schema_version(conn: sqlite3.Connection) -> int:

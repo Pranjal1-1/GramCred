@@ -152,6 +152,8 @@ def main() -> int:
             # ── 9. Main Window ──
             window = MainWindow(config=config, theme=theme)
             window.bind_services(services, login_dialog.authenticated_context)
+            window.set_vault_flush_callback(vault.flush)
+            vault.set_status_callback(window.notify_vault_save_status)
             window.set_database_status(
                 integrity.ok,
                 "" if integrity.ok else "Database integrity warning",

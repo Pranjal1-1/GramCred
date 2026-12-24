@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING
 
 import structlog
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QAction, QKeySequence, QResizeEvent
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -41,6 +42,8 @@ from gramcred.presentation.pages.risk import RiskPage
 from gramcred.presentation.pages.settings import SettingsPage
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from gramcred.application.enterprise_service import EnterpriseService
     from gramcred.domain.entities.identity import AuthenticatedContext
     from gramcred.infrastructure.config import AppConfig
@@ -93,6 +96,7 @@ class MainWindow(QMainWindow):
         self._actor = actor
         self._page_indices = {}
         self._current_page = "dashboard"
+        self._vault_flush_callback: Callable[[], bool] | None = None
 
         self._configure_window()
         self._build_layout()
@@ -262,6 +266,34 @@ class MainWindow(QMainWindow):
 
     def set_database_status(self, ok: bool, message: str = "") -> None:
         self._status_bar.set_database_status(ok, message)
+
+    def set_vault_flush_callback(self, callback: Callable[[], bool] | None) -> None:
+        """Register a durable vault flush invoked on window close."""
+        self._vault_flush_callback = callback
+
+    def notify_vault_save_status(self, ok: bool, message: str) -> None:
+        """Surface encrypted vault persistence status and failures clearly."""
+        self._status_bar.set_database_status(ok, message)
+        if not ok:
+            self.show_toast(message, tone="danger", duration_ms=6500)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self._vault_flush_callback is not None:
+            try:
+                self._vault_flush_callback()
+            except Exception as exc:
+                reply = QMessageBox.warning(
+                    self,
+                    "Unable to Save Encrypted Database",
+                    f"GramCred could not durably save your latest changes:\n{exc}\n\n"
+                    "Keep GramCred open so you can free disk space or fix permissions?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reply != QMessageBox.StandardButton.No:
+                    event.ignore()
+                    return
+        super().closeEvent(event)
 
     def _update_user_display(self, actor: AuthenticatedContext) -> None:
         role_label = next(iter(actor.roles)).value if actor.roles else "user"

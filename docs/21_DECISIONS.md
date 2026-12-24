@@ -354,6 +354,24 @@ Decision:
 Consequences:
 All 12 GramCred pages now share the Calm Precision Fintech design system with full Light/Dark parity, confirmation-gated sensitive actions, honest offline/unavailable AI indicators, and zero secret exposure. Live multi-DPI (100%-200%) Windows desktop QA remains scoped to Stage F.
 
+## ADR-029 — Stage G crash-safe persistence via post-commit encrypted checkpoints
+
+Status: Accepted
+
+Context:
+Stage F identified a medium-severity durability gap: `EncryptedDatabaseVault` runs SQLite in `:memory:` mode (to guarantee zero plaintext DB/WAL files touch disk) and previously persisted `gramcred.db.enc` only on explicit `save()` or clean shutdown (`vault.close(save=True)`). An abrupt process crash or power loss mid-session would lose committed in-memory transactions.
+
+Decision:
+- Add a thread-safe post-commit hook registry (`register_commit_hook`, `unregister_commit_hook`, `batch_commit_hooks`) in `infrastructure/database/engine.py`, invoked inside `transaction(conn)` strictly after a top-level `conn.commit()` succeeds (never on rollback).
+- Enable `auto_checkpoint=True` by default in `EncryptedDatabaseVault` so every committed top-level transaction synchronously executes `save()` under `threading.RLock()`: serialize in memory, encrypt to `GCENC001` AES-256-GCM with fresh random 96-bit nonces per chunk, verify full round-trip decryption, `fsync` temp file, and atomically replace `gramcred.db.enc` via `os.replace()`.
+- Add `batch_commit_hooks` / `vault.batch_checkpoint()` for high-frequency multi-row workflows (applied to CSV import in `financials.py`), flushing once in `finally` so already-committed rows are never stranded even if a later step raises.
+- Defer commit-hook registration until after initial schema migrations finish on a brand-new database.
+- Clean up stale orphaned `gramcred.db.enc*.tmp` files safely on `open()` without touching the valid encrypted container.
+- Raise `VaultPersistenceError`, keep `_dirty = True`, preserve the previous valid `gramcred.db.enc` byte-for-byte, update the `StatusBar` / warning toast, and guard `MainWindow.closeEvent()` with a warning dialog defaulting to **Keep Open** if durable persistence fails (e.g., `ENOSPC` / `PermissionError`).
+
+Consequences:
+Committed financial, enterprise, document-metadata, AI, auth, sync, and audit mutations are durably encrypted on disk before returning control to the caller (no timer window of unsaved committed state), without background writer races or plaintext DB files on disk. Known limitations: synchronous saves scale linearly with DB size; mid-flight errors after an earlier in-memory SQLite commit leave the in-memory DB dirty until retry/flush succeeds (clearly reported to the user, never silently claimed saved).
+
 ---
 
 Add new ADRs as the project evolves.

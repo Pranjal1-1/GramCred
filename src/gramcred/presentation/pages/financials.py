@@ -42,6 +42,8 @@ from gramcred.domain.entities.financial import (
     minor_to_decimal,
 )
 from gramcred.domain.entities.identity import AuthorizationError
+from gramcred.infrastructure.database.encrypted_vault import VaultPersistenceError
+from gramcred.infrastructure.database.engine import batch_commit_hooks
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
 from gramcred.presentation.design_system.components.widgets import (
@@ -163,6 +165,16 @@ class _TransactionDialog(QDialog):
             )
         except (ValueError, FinancialError, AuthorizationError) as exc:
             QMessageBox.warning(self, "Transaction Error", str(exc))
+            return
+        except VaultPersistenceError as exc:
+            logger.exception("financials.record_transaction_persistence_error")
+            QMessageBox.critical(
+                self,
+                "Persistence Error",
+                "Could not durably save your transaction to encrypted disk storage.\n\n"
+                f"{exc}\n\n"
+                "Check available disk space and folder permissions.",
+            )
             return
         except sqlite3.Error as exc:
             logger.exception("financials.record_transaction_db_error")
@@ -334,13 +346,14 @@ class _CsvImportDialog(QDialog):
 
     def _commit(self) -> None:
         try:
-            job = self._services.financials.commit_csv_import(
-                self._actor,
-                enterprise_id=self._enterprise_id,
-                account_id=self._account_id,
-                source_name=self._source_name,
-                csv_text=self._csv_edit.toPlainText(),
-            )
+            with batch_commit_hooks(self._services.conn):
+                job = self._services.financials.commit_csv_import(
+                    self._actor,
+                    enterprise_id=self._enterprise_id,
+                    account_id=self._account_id,
+                    source_name=self._source_name,
+                    csv_text=self._csv_edit.toPlainText(),
+                )
             QMessageBox.information(
                 self,
                 "Import Complete",
@@ -348,7 +361,7 @@ class _CsvImportDialog(QDialog):
                 f"({job.duplicate_count} duplicates skipped, {job.invalid_count} invalid).",
             )
             self.accept()
-        except (ValueError, FinancialError, AuthorizationError) as exc:
+        except (ValueError, FinancialError, AuthorizationError, VaultPersistenceError) as exc:
             QMessageBox.warning(self, "Import Error", str(exc))
 
 

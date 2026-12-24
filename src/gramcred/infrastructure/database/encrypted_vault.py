@@ -14,7 +14,8 @@ import json
 import os
 import sqlite3
 import tempfile
-from contextlib import suppress
+import threading
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,9 +23,12 @@ import structlog
 
 from gramcred.domain.value_objects import new_id, utc_now_iso
 from gramcred.infrastructure.database.engine import (
+    batch_commit_hooks,
     check_integrity,
     get_schema_version,
     initialize_schema,
+    register_commit_hook,
+    unregister_commit_hook,
 )
 from gramcred.infrastructure.security.aead_container import (
     decrypt_container_bytes,
@@ -34,6 +38,7 @@ from gramcred.infrastructure.security.aead_container import (
 from gramcred.infrastructure.security.encryption import EncryptionError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from gramcred.infrastructure.security.key_manager import KeyManager
@@ -45,6 +50,10 @@ _MIGRATION_STATE_FILENAME = "migration_state.json"
 
 class DatabaseMigrationError(RuntimeError):
     """Raised when legacy plaintext -> encrypted DB migration cannot safely proceed."""
+
+
+class VaultPersistenceError(RuntimeError):
+    """Raised when the encrypted database container cannot be durably persisted."""
 
 
 @dataclass(frozen=True)
@@ -121,13 +130,33 @@ def _open_memory_from_bytes(db_bytes: bytes) -> sqlite3.Connection:
 
 
 class EncryptedDatabaseVault:
-    """Manages an authenticated AES-256-GCM encrypted SQLite container."""
+    """Manages an authenticated AES-256-GCM encrypted SQLite container.
 
-    def __init__(self, db_enc_path: Path, key_manager: KeyManager) -> None:
+    When ``auto_checkpoint=True`` (the default), every committed top-level SQLite
+    transaction via ``engine.transaction()`` synchronously serializes, encrypts,
+    round-trip verifies, fsyncs, and atomically replaces the container file so
+    committed records survive abrupt process termination.
+    """
+
+    def __init__(
+        self,
+        db_enc_path: Path,
+        key_manager: KeyManager,
+        *,
+        auto_checkpoint: bool = True,
+        on_save_status: Callable[[bool, str], None] | None = None,
+    ) -> None:
         self._db_enc_path = db_enc_path
         self._key_manager = key_manager
+        self._auto_checkpoint = auto_checkpoint
+        self._on_save_status = on_save_status
+        self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
         self._loaded_key_id: str | None = None
+        self._dirty = False
+        self._save_count = 0
+        self._last_saved_at: str | None = None
+        self._last_save_error: str | None = None
 
     @property
     def db_enc_path(self) -> Path:
@@ -137,65 +166,161 @@ class EncryptedDatabaseVault:
     def loaded_key_id(self) -> str | None:
         return self._loaded_key_id
 
+    @property
+    def is_dirty(self) -> bool:
+        """True when in-memory committed mutations have not yet been durably saved."""
+        with self._lock:
+            return self._dirty
+
+    @property
+    def save_count(self) -> int:
+        with self._lock:
+            return self._save_count
+
+    @property
+    def last_saved_at(self) -> str | None:
+        with self._lock:
+            return self._last_saved_at
+
+    @property
+    def last_save_error(self) -> str | None:
+        with self._lock:
+            return self._last_save_error
+
+    def set_status_callback(self, callback: Callable[[bool, str], None] | None) -> None:
+        """Attach or clear a callback notified after checkpoint attempts."""
+        with self._lock:
+            self._on_save_status = callback
+
+    def _cleanup_stale_temp_files(self) -> None:
+        """Remove orphaned ``*.tmp`` artifacts beside ``gramcred.db.enc`` safely."""
+        parent = self._db_enc_path.parent
+        if not parent.is_dir():
+            return
+        prefix = self._db_enc_path.name
+        for candidate in parent.iterdir():
+            if candidate.is_file() and candidate.name.startswith(prefix) and candidate.suffix == ".tmp":
+                with suppress(OSError):
+                    candidate.unlink()
+                    logger.warning("encrypted_vault.stale_temp_removed", filename=candidate.name)
+
+    def _notify_status(self, ok: bool, message: str) -> None:
+        cb = self._on_save_status
+        if cb is not None:
+            with suppress(Exception):
+                cb(ok, message)
+
+    def _on_transaction_committed(self) -> None:
+        """Post-commit hook: mark dirty and immediately checkpoint when enabled."""
+        with self._lock:
+            self._dirty = True
+            should_save = self._auto_checkpoint and self._conn is not None
+        if should_save:
+            self.save()
+
+    @contextmanager
+    def batch_checkpoint(self) -> Iterator[None]:
+        """Coalesce multiple committed transactions into a single encrypted save."""
+        if self._conn is None:
+            yield
+            return
+        with batch_commit_hooks(self._conn):
+            yield
+
     def open(self) -> sqlite3.Connection:
         """Decrypt the container into a private ``:memory:`` SQLite connection."""
-        if self._conn is not None:
-            return self._conn
+        with self._lock:
+            if self._conn is not None:
+                return self._conn
 
-        if self._db_enc_path.is_file():
-            container = self._db_enc_path.read_bytes()
-            key_id, db_bytes = decrypt_container_bytes(
-                container,
-                key_manager=self._key_manager,
-                expected_purpose="db",
-            )
-            conn = _open_memory_from_bytes(db_bytes)
-            integrity = check_integrity(conn)
-            if not integrity.ok:
-                conn.close()
-                raise EncryptionError(
-                    f"Decrypted database failed integrity check: {integrity.integrity_messages}"
+            self._cleanup_stale_temp_files()
+
+            if self._db_enc_path.is_file():
+                container = self._db_enc_path.read_bytes()
+                key_id, db_bytes = decrypt_container_bytes(
+                    container,
+                    key_manager=self._key_manager,
+                    expected_purpose="db",
                 )
-            self._loaded_key_id = key_id
-            self._conn = conn
-            logger.info("encrypted_vault.opened", key_id=key_id)
-            return conn
+                conn = _open_memory_from_bytes(db_bytes)
+                integrity = check_integrity(conn)
+                if not integrity.ok:
+                    conn.close()
+                    raise EncryptionError(
+                        f"Decrypted database failed integrity check: {integrity.integrity_messages}"
+                    )
+                self._loaded_key_id = key_id
+                self._conn = conn
+                self._dirty = False
+                self._last_save_error = None
+                register_commit_hook(conn, self._on_transaction_committed)
+                logger.info("encrypted_vault.opened", key_id=key_id)
+                return conn
 
-        # Fresh encrypted database initialization.
-        conn = sqlite3.connect(":memory:", check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        initialize_schema(conn)
-        self._conn = conn
-        self.save()
-        logger.info("encrypted_vault.initialized", key_id=self._loaded_key_id)
-        return conn
+            # Fresh encrypted database initialization (defer commit hook until post-migration save).
+            conn = sqlite3.connect(":memory:", check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+            initialize_schema(conn)
+            self._conn = conn
+            self._dirty = True
+            self.save()
+            register_commit_hook(conn, self._on_transaction_committed)
+            logger.info("encrypted_vault.initialized", key_id=self._loaded_key_id)
+            return conn
 
     def save(self, *, key_id: str | None = None) -> str:
         """Serialize, encrypt, verify, and atomically persist the active DB container."""
-        if self._conn is None:
-            raise RuntimeError("Encrypted database vault is not open")
+        with self._lock:
+            if self._conn is None:
+                raise RuntimeError("Encrypted database vault is not open")
 
-        if self._conn.in_transaction:
-            self._conn.commit()
+            try:
+                if self._conn.in_transaction:
+                    self._conn.commit()
 
-        db_bytes = self._conn.serialize()
-        target_kid = key_id or self._key_manager.active_key_id
-        container = encrypt_container_bytes(
-            db_bytes,
-            key_manager=self._key_manager,
-            purpose="db",
-            key_id=target_kid,
-        )
-        # Verify container round-trip before replacing live encrypted file.
-        verified_kid, _ = decrypt_container_bytes(
-            container,
-            key_manager=self._key_manager,
-            expected_purpose="db",
-        )
-        write_container_file_atomic(self._db_enc_path, container)
-        self._loaded_key_id = verified_kid
-        return verified_kid
+                db_bytes = self._conn.serialize()
+                target_kid = key_id or self._key_manager.active_key_id
+                container = encrypt_container_bytes(
+                    db_bytes,
+                    key_manager=self._key_manager,
+                    purpose="db",
+                    key_id=target_kid,
+                )
+                # Verify container round-trip before replacing live encrypted file.
+                verified_kid, _ = decrypt_container_bytes(
+                    container,
+                    key_manager=self._key_manager,
+                    expected_purpose="db",
+                )
+                write_container_file_atomic(self._db_enc_path, container)
+            except Exception as exc:
+                self._dirty = True
+                sanitized = f"{type(exc).__name__}: {exc}"
+                self._last_save_error = sanitized
+                logger.error("encrypted_vault.save_failed", error_type=type(exc).__name__)
+                self._notify_status(False, "Vault save failed - check disk space or permissions")
+                raise VaultPersistenceError(
+                    f"Failed to persist encrypted database safely ({type(exc).__name__}): {exc}"
+                ) from exc
+
+            self._loaded_key_id = verified_kid
+            self._dirty = False
+            self._save_count += 1
+            self._last_saved_at = utc_now_iso()
+            self._last_save_error = None
+            self._notify_status(True, "Database ready")
+            return verified_kid
+
+    def flush(self) -> bool:
+        """Persist encrypted state only when uncommitted-to-disk changes exist."""
+        with self._lock:
+            if self._conn is None:
+                return False
+            if not self._dirty and self._db_enc_path.is_file():
+                return False
+            self.save()
+            return True
 
     def reencrypt_to_active_key(self) -> str:
         """Re-encrypt the live container under the keyring's active Root Key."""
@@ -203,14 +328,22 @@ class EncryptedDatabaseVault:
 
     def close(self, *, save: bool = True) -> None:
         """Optionally persist encrypted state and close the in-memory connection."""
-        if self._conn is None:
-            return
-        try:
-            if save:
-                self.save()
-        finally:
-            self._conn.close()
-            self._conn = None
+        with self._lock:
+            if self._conn is None:
+                return
+            conn = self._conn
+            unregister_commit_hook(conn, self._on_transaction_committed)
+            save_error: VaultPersistenceError | None = None
+            try:
+                if save and (self._dirty or not self._db_enc_path.is_file()):
+                    self.save()
+            except VaultPersistenceError as exc:
+                save_error = exc
+            finally:
+                conn.close()
+                self._conn = None
+            if save_error is not None:
+                raise save_error
 
 
 def migrate_plaintext_database(

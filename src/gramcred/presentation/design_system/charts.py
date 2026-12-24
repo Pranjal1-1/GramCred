@@ -141,6 +141,7 @@ class IncomeExpenseBarChart(_BaseChartWidget):
         axis_y.setGridLinePen(QPen(_to_qcolor(p.chart_grid)))
         axis_y.setLineVisible(False)
         axis_y.setLabelFormat("%.0f")
+        axis_y.applyNiceNumbers()
         self._chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
         series.attachAxis(axis_y)
 
@@ -204,6 +205,7 @@ class CashFlowLineChart(_BaseChartWidget):
         axis_y.setGridLinePen(QPen(_to_qcolor(p.chart_grid)))
         axis_y.setLineVisible(False)
         axis_y.setLabelFormat("%.0f")
+        axis_y.applyNiceNumbers()
         self._chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
         line.attachAxis(axis_y)
 
@@ -289,6 +291,7 @@ class ForecastBandChart(_BaseChartWidget):
         axis_y.setGridLinePen(QPen(_to_qcolor(p.chart_grid)))
         axis_y.setLineVisible(False)
         axis_y.setLabelFormat("%.0f")
+        axis_y.applyNiceNumbers()
 
         self._chart.addAxis(axis_x, Qt.AlignmentFlag.AlignBottom)
         self._chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)

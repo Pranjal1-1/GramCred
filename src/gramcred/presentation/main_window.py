@@ -269,7 +269,7 @@ class MainWindow(QMainWindow):
         self._actor = actor
         self._update_user_display(actor)
         self._dashboard_page.bind(services, actor)
-        self._enterprises_page.set_context(services.enterprises, actor)
+        self._enterprises_page.set_context(services.enterprises, actor, app_services=services)
         self._financials_page.bind(services, actor)
         self._forecasting_page.bind(services, actor)
         self._risk_page.bind(services, actor)
@@ -294,5 +294,7 @@ class MainWindow(QMainWindow):
         self._status_bar.apply_theme(palette)
         self._toast.apply_theme(palette)
         self._dashboard_page.apply_theme(palette)
+        self._enterprises_page.apply_theme(palette)
+        self._financials_page.apply_theme(palette)
         self._knowledge_page.apply_theme(palette)
         self._ai_page.apply_theme(palette)

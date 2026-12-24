@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gramcred.infrastructure.config import save_theme_preference
 from gramcred.presentation.design_system.components.sidebar import (
     NAV_DISPLAY_TITLES,
     Sidebar,
@@ -217,6 +218,7 @@ class MainWindow(QMainWindow):
             lambda: self._navigate_to("enterprises")
         )
         self._theme.theme_changed.connect(self._on_theme_changed)
+        self._theme.theme_changed.connect(self._persist_theme_preference)
 
     def _setup_shortcuts(self) -> None:
         theme_action = QAction("Toggle Theme", self)
@@ -286,6 +288,12 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         self._theme.toggle()
         logger.info("theme.toggled", mode=self._theme.mode.value)
+
+    def _persist_theme_preference(self, _palette: object) -> None:
+        try:
+            save_theme_preference(self._config.data_dir, self._theme.mode.value)
+        except OSError:
+            logger.warning("theme.persist_failed")
 
     def _on_theme_changed(self, palette: object) -> None:
         from gramcred.presentation.design_system.tokens import ColorPalette

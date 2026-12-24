@@ -6,12 +6,17 @@ Follows ADR-011.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+_PREFERENCES_FILENAME = "preferences.json"
+_VALID_THEMES: frozenset[str] = frozenset({"light", "dark", "system"})
 
 
 def _default_data_dir() -> Path:
@@ -81,12 +86,59 @@ class AppConfig(BaseModel):
         (self.data_dir / "backups").mkdir(exist_ok=True)
 
 
-def load_config() -> AppConfig:
-    """Load application configuration.
+def load_theme_preference(data_dir: Path) -> Literal["light", "dark", "system"] | None:
+    """Load persisted UI theme preference (non-secret JSON) if valid."""
+    prefs_path = data_dir / _PREFERENCES_FILENAME
+    if not prefs_path.is_file():
+        return None
+    try:
+        raw = json.loads(prefs_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    theme = raw.get("theme")
+    if isinstance(theme, str) and theme in _VALID_THEMES:
+        return theme  # type: ignore[return-value]
+    return None
 
-    Currently returns defaults. Future: load from TOML config file
-    with environment overrides.
-    """
+
+def save_theme_preference(data_dir: Path, theme: str) -> None:
+    """Atomically persist UI theme preference to ``preferences.json`` (no secrets)."""
+    if theme not in _VALID_THEMES:
+        raise ValueError(f"Invalid theme preference: {theme!r}")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    prefs_path = data_dir / _PREFERENCES_FILENAME
+    existing: dict[str, object] = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+    existing["theme"] = theme
+    payload = json.dumps(existing, indent=2, sort_keys=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(data_dir), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, prefs_path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def load_config() -> AppConfig:
+    """Load application configuration with persisted UI preferences."""
     config = AppConfig()
     config.ensure_directories()
+    saved_theme = load_theme_preference(config.data_dir)
+    if saved_theme is not None:
+        config = config.model_copy(
+            update={"ui": config.ui.model_copy(update={"theme": saved_theme})}
+        )
     return config

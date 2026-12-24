@@ -232,8 +232,8 @@ class DocumentsPage(QWidget):
 
         # Detail inspector panel
         inspector_card = SectionCard("Document Details")
-        inspector_card.setMinimumWidth(280)
-        inspector_card.setMaximumWidth(380)
+        inspector_card.setMinimumWidth(308)
+        inspector_card.setMaximumWidth(400)
 
         self._detail_placeholder = QLabel("Select a document to inspect its metadata and integrity fingerprint.")
         self._detail_placeholder.setObjectName("MutedLabel")
@@ -427,7 +427,8 @@ class DocumentsPage(QWidget):
         self._d_size.setText(format_bytes(doc.size_bytes))
         self._d_uploaded.setText(format_datetime_human(doc.created_at))
         sha = doc.sha256
-        self._d_sha.setText(f"{sha[:32]}\n{sha[32:]}" if len(sha) > 32 else sha)
+        grouped = "\n".join(sha[i : i + 16] for i in range(0, len(sha), 16))
+        self._d_sha.setText(grouped if len(sha) > 16 else sha)
         self._d_sha.setToolTip(sha)
 
     def _attach_file(self) -> None:

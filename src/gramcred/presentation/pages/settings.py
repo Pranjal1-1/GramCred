@@ -7,6 +7,7 @@ key rotation), AI Assistant & Privacy status, and About GramCred.
 
 from __future__ import annotations
 
+import contextlib
 import platform
 import sys
 from typing import TYPE_CHECKING
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from gramcred import __app_name__, __version__
 from gramcred.domain.entities.ai import AiProviderStatus
+from gramcred.infrastructure.config import save_theme_preference
 from gramcred.infrastructure.database.engine import get_schema_version
 from gramcred.infrastructure.database.migrations import LATEST_SCHEMA_VERSION
 from gramcred.presentation.design_system.components.page_header import PageHeader
@@ -118,7 +120,7 @@ class SettingsPage(QWidget):
         appearance_card.body_layout.addLayout(app_form)
 
         theme_note = QLabel(
-            "Theme changes apply immediately across every screen in the current session."
+            "Theme changes apply immediately across every screen and persist across restarts."
         )
         theme_note.setObjectName("MutedLabel")
         theme_note.setStyleSheet(f"font-size: {TYPOGRAPHY.size_xs}px;")
@@ -311,6 +313,9 @@ class SettingsPage(QWidget):
         except ValueError:
             return
         self._theme.set_mode(mode)
+        if self._services is not None:
+            with contextlib.suppress(OSError):
+                save_theme_preference(self._services.data_dir, mode.value)
         self._sync_theme_controls()
 
     def _rotate_key(self) -> None:

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from gramcred.domain.entities.financial import minor_to_decimal
 
 _MINOR_TOKEN_RE = re.compile(r"(-?\d+)\s+minor\b")
+_MINOR_WITH_CCY_RE = re.compile(r"(-?\d+)\s+minor\s+\(([A-Z]{3})\)")
 _LOAN_MINOR_RE = re.compile(r"loan=(-?\d+)\s+minor\b", re.IGNORECASE)
 
 
@@ -96,6 +97,10 @@ def format_evidence_text(evidence: str, currency: str = "INR") -> str:
     text = _LOAN_MINOR_RE.sub(
         lambda m: f"loan {format_currency(int(m.group(1)), currency)}",
         evidence,
+    )
+    text = _MINOR_WITH_CCY_RE.sub(
+        lambda m: format_currency(int(m.group(1)), m.group(2)),
+        text,
     )
     return _MINOR_TOKEN_RE.sub(
         lambda m: format_currency(int(m.group(1)), currency),

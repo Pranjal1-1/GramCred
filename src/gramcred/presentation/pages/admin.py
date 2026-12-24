@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from gramcred.infrastructure.diagnostics import collect_diagnostics
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_datetime_human
 from gramcred.presentation.design_system.tokens import SPACING
 
 if TYPE_CHECKING:
@@ -84,6 +85,7 @@ class AdminPage(QWidget):
 
         self._backups_table = QTableWidget(0, 4)
         self._backups_table.setHorizontalHeaderLabels(["ID", "Encrypted", "Verified", "Created"])
+        self._backups_table.verticalHeader().setVisible(False)
         self._backups_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._backups_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self._backups_table)
@@ -94,6 +96,7 @@ class AdminPage(QWidget):
         layout = QVBoxLayout(panel)
         self._conflicts_table = QTableWidget(0, 4)
         self._conflicts_table.setHorizontalHeaderLabels(["ID", "Entity", "Event ID", "Status"])
+        self._conflicts_table.verticalHeader().setVisible(False)
         self._conflicts_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._conflicts_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self._conflicts_table)
@@ -127,7 +130,7 @@ class AdminPage(QWidget):
             self._backups_table.setItem(idx, 0, QTableWidgetItem(b.id))
             self._backups_table.setItem(idx, 1, QTableWidgetItem("Yes" if b.encrypted else "No"))
             self._backups_table.setItem(idx, 2, QTableWidgetItem("Yes" if b.verified else "No"))
-            self._backups_table.setItem(idx, 3, QTableWidgetItem(b.created_at))
+            self._backups_table.setItem(idx, 3, QTableWidgetItem(format_datetime_human(b.created_at)))
 
         conflicts = self._services.sync.list_open_conflicts()
         self._conflicts_table.setRowCount(len(conflicts))

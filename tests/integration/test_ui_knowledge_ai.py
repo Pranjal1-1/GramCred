@@ -86,7 +86,7 @@ class TestKnowledgeAndAiUi:
 
         QTest.mouseClick(ai_btn, Qt.MouseButton.LeftButton)
         assert window.current_page == "ai"
-        assert window._top_bar._context_label.text() == "Ai"
+        assert window._top_bar._context_label.text() == "AI Assistant"
         assert window._content_stack.currentWidget() is window._ai_page
 
     def test_knowledge_page_search_filter_empty_and_related(

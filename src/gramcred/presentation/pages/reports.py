@@ -19,6 +19,7 @@ from gramcred.application.analytics_service import ReportSnapshot
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_datetime_human, humanize_label
 from gramcred.presentation.design_system.tokens import SPACING
 
 if TYPE_CHECKING:
@@ -74,7 +75,8 @@ class ReportsPage(QWidget):
         layout.addWidget(self._empty, 1)
 
         self._table = QTableWidget(0, 4)
-        self._table.setHorizontalHeaderLabels(["Title", "Type", "SHA-256", "Created (UTC)"])
+        self._table.setHorizontalHeaderLabels(["Title", "Type", "SHA-256", "Created"])
+        self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -120,9 +122,9 @@ class ReportsPage(QWidget):
         self._table.setRowCount(len(self._reports))
         for idx, rep in enumerate(self._reports):
             self._table.setItem(idx, 0, QTableWidgetItem(rep.title))
-            self._table.setItem(idx, 1, QTableWidgetItem(rep.report_type))
+            self._table.setItem(idx, 1, QTableWidgetItem(humanize_label(rep.report_type)))
             self._table.setItem(idx, 2, QTableWidgetItem(rep.content_sha256[:16] + "..."))
-            self._table.setItem(idx, 3, QTableWidgetItem(rep.created_at))
+            self._table.setItem(idx, 3, QTableWidgetItem(format_datetime_human(rep.created_at)))
 
     def _generate_report(self) -> None:
         if self._services is None or self._actor is None:

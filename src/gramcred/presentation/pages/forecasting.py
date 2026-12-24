@@ -23,6 +23,7 @@ from gramcred.domain.entities.financial import minor_to_decimal
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_currency
 from gramcred.presentation.design_system.tokens import SPACING
 
 if TYPE_CHECKING:
@@ -82,6 +83,7 @@ class ForecastingPage(QWidget):
         self._table.setHorizontalHeaderLabels(
             ["Period", "Lower Bound", "Point Estimate", "Upper Bound"]
         )
+        self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._table.setAlternatingRowColors(True)
@@ -117,7 +119,8 @@ class ForecastingPage(QWidget):
 
         run = runs[0]
         metrics_txt = (
-            f" | Backtest MAE={run.metrics.mae_minor:.1f}, RMSE={run.metrics.rmse_minor:.1f}"
+            f" | Backtest MAE: {format_currency(run.metrics.mae_minor)}, "
+            f"RMSE: {format_currency(run.metrics.rmse_minor)}"
             if run.metrics is not None
             else ""
         )

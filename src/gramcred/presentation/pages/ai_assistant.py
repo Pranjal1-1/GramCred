@@ -43,7 +43,13 @@ from gramcred.domain.entities.ai import (
 )
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.page_header import PageHeader
-from gramcred.presentation.design_system.tokens import RADII, SPACING, TYPOGRAPHY
+from gramcred.presentation.design_system.tokens import (
+    LIGHT_PALETTE,
+    RADII,
+    SPACING,
+    TYPOGRAPHY,
+    ColorPalette,
+)
 from gramcred.presentation.pages.knowledge import render_markdown_to_html
 
 if TYPE_CHECKING:
@@ -61,7 +67,38 @@ class AiAssistantPage(QWidget):
         self._conversations: list[AiConversation] = []
         self._active_conversation_id: str | None = None
         self._messages: list[AiMessage] = []
+        self._palette: ColorPalette = LIGHT_PALETTE
         self._setup_ui()
+
+    def apply_theme(self, palette: ColorPalette) -> None:
+        """Re-apply theme-reactive banner colors and message bubble HTML."""
+        self._palette = palette
+        self._style_static_banners()
+        self._update_provider_banner()
+        self._render_messages()
+
+    def _style_static_banners(self) -> None:
+        p = self._palette
+        self._status_banner.setStyleSheet(
+            f"QFrame#AiStatusBanner {{ border: 1px solid {p.border_subtle.hex()}; "
+            f"border-radius: {RADII.lg}px; padding: 8px; "
+            f"background-color: {p.surface.hex()}; }}"
+        )
+        self._model_note.setStyleSheet(
+            f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.warning.hex()}; "
+            f"font-weight: {TYPOGRAPHY.weight_semibold};"
+        )
+        self._provider_desc.setStyleSheet(
+            f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.text_secondary.hex()};"
+        )
+        self._error_banner.setStyleSheet(
+            f"color: {p.danger.hex()}; background-color: {p.danger_subtle.hex()}; "
+            f"border: 1px solid {p.danger.with_alpha(90).css_rgba()}; "
+            f"border-radius: {RADII.md}px; padding: 6px 10px; font-size: {TYPOGRAPHY.size_sm}px;"
+        )
+        self._loading_label.setStyleSheet(
+            f"font-size: {TYPOGRAPHY.size_xs}px; color: {p.primary.hex()}; font-style: italic;"
+        )
 
     def bind(self, services: AppServices, actor: AuthenticatedContext) -> None:
         """Bind authenticated application services and load initial history/context."""
@@ -103,10 +140,7 @@ class AiAssistantPage(QWidget):
         # Provider Status & Advisory Privacy Banner
         self._status_banner = QFrame()
         self._status_banner.setObjectName("AiStatusBanner")
-        self._status_banner.setStyleSheet(
-            f"QFrame#AiStatusBanner {{ border: 1px solid #d8dee6; border-radius: {RADII.md}px; "
-            "padding: 8px; background-color: rgba(15, 98, 130, 0.06); }"
-        )
+        self._status_banner.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         banner_layout = QVBoxLayout(self._status_banner)
         banner_layout.setContentsMargins(SPACING.sm, SPACING.xs, SPACING.sm, SPACING.xs)
         banner_layout.setSpacing(SPACING.xxs)
@@ -173,19 +207,11 @@ class AiAssistantPage(QWidget):
         self._error_banner = QLabel("")
         self._error_banner.setObjectName("AiErrorBanner")
         self._error_banner.setWordWrap(True)
-        self._error_banner.setStyleSheet(
-            f"color: #c32f27; background-color: rgba(195, 47, 39, 0.10); "
-            f"border: 1px solid rgba(195, 47, 39, 0.30); border-radius: {RADII.sm}px; "
-            f"padding: 6px 10px; font-size: {TYPOGRAPHY.size_sm}px;"
-        )
         self._error_banner.hide()
         layout.addWidget(self._error_banner)
 
         self._loading_label = QLabel("Processing authorized context...")
         self._loading_label.setObjectName("AiLoadingLabel")
-        self._loading_label.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; color: #0f6282; font-style: italic;"
-        )
         self._loading_label.hide()
         layout.addWidget(self._loading_label)
 
@@ -229,7 +255,7 @@ class AiAssistantPage(QWidget):
             ("Help: Backups", AiContextScope.GENERAL, "How do encrypted backups and recovery keys work?"),
         ):
             btn = QPushButton(label)
-            btn.setObjectName("SecondaryButton")
+            btn.setObjectName("ChipButton")
             btn.clicked.connect(
                 lambda checked=False, s=scope, p=prompt: self._apply_quick_prompt(s, p)
             )
@@ -259,6 +285,7 @@ class AiAssistantPage(QWidget):
         splitter.setStretchFactor(1, 4)
         layout.addWidget(splitter, 1)
 
+        self._style_static_banners()
         self._render_messages()
 
     def _populate_providers(self) -> None:
@@ -327,21 +354,23 @@ class AiAssistantPage(QWidget):
         self._messages = []
         self._clear_error()
         self._refresh_conversations()
+        self._style_static_banners()
         self._render_messages()
 
     def _update_provider_banner(self) -> None:
         if self._services is None:
             return
+        p = self._palette
         info = self._services.ai.get_active_provider_info()
         if info.status == AiProviderStatus.AVAILABLE:
             tag = "OFFLINE AVAILABLE" if info.is_offline else "ONLINE AVAILABLE"
-            color = "#168743"
+            color = p.success.hex()
         elif info.status == AiProviderStatus.REQUIRES_CONSENT:
             tag = "REQUIRES CONSENT / NOT CONFIGURED"
-            color = "#c48e16"
+            color = p.warning.hex()
         else:
             tag = "MODEL UNAVAILABLE"
-            color = "#c32f27"
+            color = p.danger.hex()
 
         self._provider_badge.setText(f"{info.display_name} — [{tag}]")
         self._provider_badge.setStyleSheet(
@@ -392,6 +421,7 @@ class AiAssistantPage(QWidget):
         except (ValueError, AuthorizationError) as exc:
             self._show_error(str(exc))
             self._messages = []
+        self._style_static_banners()
         self._render_messages()
 
     def _start_new_conversation(self) -> None:
@@ -399,6 +429,7 @@ class AiAssistantPage(QWidget):
         self._messages = []
         self._history_list.clearSelection()
         self._clear_error()
+        self._style_static_banners()
         self._render_messages()
         self._prompt_input.setFocus()
 
@@ -521,11 +552,12 @@ class AiAssistantPage(QWidget):
             self._render_messages()
 
     def _render_messages(self) -> None:
+        p = self._palette
         if not self._messages:
             self._chat_view.setHtml(
                 f"""
-                <div style="font-family: {TYPOGRAPHY.family}; padding: 18px; color: #58606c;">
-                    <h3 style="margin-top: 0; color: #0f6282;">Ready to assist offline</h3>
+                <div style="font-family: {TYPOGRAPHY.family}; padding: 18px; color: {p.text_secondary.hex()};">
+                    <h3 style="margin-top: 0; color: {p.primary.hex()};">Ready to assist offline</h3>
                     <p>Ask a question about an enterprise's financial summary, cash-flow forecast,
                     risk assessment, report snapshot, or GramCred usage.</p>
                     <ul>
@@ -540,37 +572,39 @@ class AiAssistantPage(QWidget):
             )
             return
 
-        blocks: list[str] = [f"<div style='font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px;'>"]
+        blocks: list[str] = [
+            f"<div style='font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; color: {p.text_primary.hex()};'>"
+        ]
         for msg in self._messages:
             if msg.role == AiMessageRole.USER:
                 blocks.append(
-                    "<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    "background: rgba(15, 98, 130, 0.10); border-left: 3px solid #0f6282;'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: #0f6282;'>"
+                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
+                    f"background: {p.primary_subtle.hex()}; border-left: 3px solid {p.primary.hex()};'>"
+                    f"<div style='font-size: 11px; font-weight: 600; color: {p.primary.hex()};'>"
                     f"You &bull; scope: {html.escape(msg.context_scope.value)}</div>"
-                    f"<div style='margin-top: 4px;'>{html.escape(msg.content)}</div>"
+                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{html.escape(msg.content)}</div>"
                     "</div>"
                 )
             elif msg.role == AiMessageRole.ERROR:
                 blocks.append(
-                    "<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    "background: rgba(195, 47, 39, 0.10); border-left: 3px solid #c32f27;'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: #c32f27;'>"
+                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
+                    f"background: {p.danger_subtle.hex()}; border-left: 3px solid {p.danger.hex()};'>"
+                    f"<div style='font-size: 11px; font-weight: 600; color: {p.danger.hex()};'>"
                     f"Error ({html.escape(msg.error_code or 'error')}) &bull; "
                     f"{html.escape(msg.provider_name)}</div>"
-                    f"<div style='margin-top: 4px;'>{html.escape(msg.content)}</div>"
+                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{html.escape(msg.content)}</div>"
                     "</div>"
                 )
             else:
                 advisory_tag = " &bull; ADVISORY ONLY" if msg.is_advisory else ""
                 body_html = render_markdown_to_html(msg.content)
                 blocks.append(
-                    "<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
-                    "background: rgba(22, 135, 67, 0.06); border-left: 3px solid #168743;'>"
-                    f"<div style='font-size: 11px; font-weight: 600; color: #168743;'>"
+                    f"<div style='margin: 8px 0; padding: 10px 12px; border-radius: 6px; "
+                    f"background: {p.success_subtle.hex()}; border-left: 3px solid {p.success.hex()};'>"
+                    f"<div style='font-size: 11px; font-weight: 600; color: {p.success.hex()};'>"
                     f"{html.escape(msg.provider_name or 'AI Assistant')} "
                     f"({html.escape(msg.model_version)}){advisory_tag}</div>"
-                    f"<div style='margin-top: 4px;'>{body_html}</div>"
+                    f"<div style='margin-top: 4px; color: {p.text_primary.hex()};'>{body_html}</div>"
                     "</div>"
                 )
         blocks.append("</div>")

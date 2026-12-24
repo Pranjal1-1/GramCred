@@ -1,17 +1,7 @@
-"""GramCred design system — token definitions.
+"""GramCred design system — Calm Precision Fintech tokens.
 
-All visual constants are defined here BEFORE any screens are built.
-Follows docs/05_UI_UX_SPECIFICATION.md and docs/18_PREMIUM_UI_IMPLEMENTATION.md.
-
-Design tokens cover:
-- Color palette (light + dark)
-- Typography scale
-- Spacing (4px base grid)
-- Border radii
-- Elevation / shadows
-- Control heights
-- Animation durations
-- Focus states
+All visual constants live here so Light and Dark themes share a single,
+consistent geometric, typographic, and semantic vocabulary.
 """
 
 from __future__ import annotations
@@ -33,43 +23,57 @@ class Color(NamedTuple):
         return f"#{self.r:02x}{self.g:02x}{self.b:02x}"
 
     def rgba_str(self) -> str:
-        """Return rgba() CSS-style string for QSS."""
+        """Return CSS rgba() string suitable for Qt stylesheets."""
+        alpha = round(self.a / 255, 3) if self.a < 255 else 1
+        if alpha == 1:
+            return f"rgba({self.r}, {self.g}, {self.b}, 255)"
+        return f"rgba({self.r}, {self.g}, {self.b}, {self.a})"
+
+    def css_rgba(self) -> str:
+        """Return Qt-safe rgba(r, g, b, a_0_255) string."""
         return f"rgba({self.r}, {self.g}, {self.b}, {self.a})"
 
     def with_alpha(self, alpha: int) -> Color:
-        """Return a copy with modified alpha."""
-        return Color(self.r, self.g, self.b, alpha)
+        """Return a copy with modified alpha channel (0..255)."""
+        return Color(self.r, self.g, self.b, max(0, min(255, alpha)))
 
-
-# ── Color Palette ──────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class ColorPalette:
     """Complete color palette for a theme mode."""
 
-    # Brand
+    # Brand — Deep Slate-Teal
     primary: Color
     primary_hover: Color
     primary_pressed: Color
     primary_subtle: Color
+    primary_border: Color
 
     # Semantic
     success: Color
+    success_subtle: Color
     warning: Color
+    warning_subtle: Color
     danger: Color
+    danger_subtle: Color
     info: Color
+    info_subtle: Color
 
     # Surfaces
     background: Color
     surface: Color
     surface_elevated: Color
     surface_sunken: Color
+    surface_hover: Color
 
-    # Sidebar
+    # Sidebar (anchored dark slate in both modes for clear structural hierarchy)
     sidebar_bg: Color
+    sidebar_border: Color
     sidebar_text: Color
     sidebar_text_muted: Color
     sidebar_active_bg: Color
+    sidebar_active_text: Color
+    sidebar_accent: Color
     sidebar_hover_bg: Color
     sidebar_icon: Color
 
@@ -86,133 +90,175 @@ class ColorPalette:
     border_subtle: Color
     border_focus: Color
 
-    # Status
+    # Status indicators
     status_online: Color
     status_offline: Color
     status_syncing: Color
     status_error: Color
 
-    # Risk badges
+    # Risk bands
     risk_high: Color
     risk_medium: Color
     risk_low: Color
 
+    # Chart series (colorblind-considerate slate-teal fintech harmony)
+    chart_income: Color
+    chart_expense: Color
+    chart_net: Color
+    chart_forecast: Color
+    chart_band: Color
+    chart_grid: Color
+    chart_axis: Color
+
 
 LIGHT_PALETTE = ColorPalette(
-    # Brand — deep teal-blue
-    primary=Color(15, 98, 130),
-    primary_hover=Color(12, 82, 110),
-    primary_pressed=Color(10, 68, 92),
-    primary_subtle=Color(230, 244, 249),
+    # Brand — Deep Slate-Teal
+    primary=Color(11, 110, 140),          # #0B6E8C
+    primary_hover=Color(9, 92, 117),      # #095C75
+    primary_pressed=Color(7, 76, 97),     # #074C61
+    primary_subtle=Color(227, 242, 247),  # #E3F2F7
+    primary_border=Color(173, 214, 227),  # #ADD6E3
 
-    # Semantic
-    success=Color(22, 135, 67),
-    warning=Color(196, 142, 22),
-    danger=Color(195, 47, 39),
-    info=Color(41, 112, 175),
+    # Semantic (WCAG AA compliant on white & subtle tints)
+    success=Color(21, 128, 61),           # #15803D
+    success_subtle=Color(226, 245, 233),  # #E2F5E9
+    warning=Color(180, 83, 9),            # #B45309
+    warning_subtle=Color(254, 243, 220),  # #FEF3DC
+    danger=Color(185, 28, 28),            # #B91C1C
+    danger_subtle=Color(254, 230, 230),   # #FEE6E6
+    info=Color(29, 111, 165),             # #1D6FA5
+    info_subtle=Color(227, 241, 251),     # #E3F1FB
 
-    # Surfaces
-    background=Color(248, 249, 251),
-    surface=Color(255, 255, 255),
+    # Neutral slate surfaces
+    background=Color(244, 246, 249),      # #F4F6F9
+    surface=Color(255, 255, 255),         # #FFFFFF
     surface_elevated=Color(255, 255, 255),
-    surface_sunken=Color(241, 243, 246),
+    surface_sunken=Color(236, 239, 244),  # #ECEFF4
+    surface_hover=Color(240, 243, 248),   # #F0F3F8
 
-    # Sidebar
-    sidebar_bg=Color(24, 32, 44),
-    sidebar_text=Color(220, 225, 232),
-    sidebar_text_muted=Color(145, 155, 170),
-    sidebar_active_bg=Color(15, 98, 130),
-    sidebar_hover_bg=Color(35, 45, 60),
-    sidebar_icon=Color(145, 155, 170),
+    # Anchored slate-navy sidebar
+    sidebar_bg=Color(17, 24, 39),         # #111827
+    sidebar_border=Color(31, 41, 55),     # #1F2937
+    sidebar_text=Color(209, 213, 219),    # #D1D5DB
+    sidebar_text_muted=Color(129, 140, 158),  # #818C9E
+    sidebar_active_bg=Color(11, 110, 140, 56),
+    sidebar_active_text=Color(255, 255, 255),
+    sidebar_accent=Color(56, 178, 214),   # #38B2D6
+    sidebar_hover_bg=Color(30, 41, 59),   # #1E293B
+    sidebar_icon=Color(156, 163, 175),    # #9CA3AF
 
-    # Text
-    text_primary=Color(23, 27, 33),
-    text_secondary=Color(88, 96, 108),
-    text_tertiary=Color(135, 143, 155),
-    text_disabled=Color(180, 186, 194),
+    # Ink text hierarchy
+    text_primary=Color(20, 27, 36),       # #141B24
+    text_secondary=Color(82, 96, 113),    # #526071
+    text_tertiary=Color(115, 130, 148),   # #738294
+    text_disabled=Color(168, 178, 191),   # #A8B2BF
     text_on_primary=Color(255, 255, 255),
     text_on_danger=Color(255, 255, 255),
 
-    # Borders
-    border=Color(216, 222, 230),
-    border_subtle=Color(234, 237, 242),
-    border_focus=Color(15, 98, 130),
+    # Hairline borders
+    border=Color(209, 217, 227),          # #D1D9E3
+    border_subtle=Color(224, 230, 238),   # #E0E6EE
+    border_focus=Color(11, 110, 140),     # #0B6E8C
 
     # Status
-    status_online=Color(22, 135, 67),
-    status_offline=Color(135, 143, 155),
-    status_syncing=Color(41, 112, 175),
-    status_error=Color(195, 47, 39),
+    status_online=Color(21, 128, 61),
+    status_offline=Color(115, 130, 148),
+    status_syncing=Color(29, 111, 165),
+    status_error=Color(185, 28, 28),
 
     # Risk
-    risk_high=Color(195, 47, 39),
-    risk_medium=Color(196, 142, 22),
-    risk_low=Color(22, 135, 67),
+    risk_high=Color(185, 28, 28),
+    risk_medium=Color(180, 83, 9),
+    risk_low=Color(21, 128, 61),
+
+    # Chart series
+    chart_income=Color(21, 128, 61),
+    chart_expense=Color(185, 28, 28),
+    chart_net=Color(11, 110, 140),
+    chart_forecast=Color(29, 111, 165),
+    chart_band=Color(29, 111, 165, 42),
+    chart_grid=Color(224, 230, 238),
+    chart_axis=Color(82, 96, 113),
 )
 
 DARK_PALETTE = ColorPalette(
-    # Brand
-    primary=Color(56, 163, 204),
-    primary_hover=Color(72, 178, 216),
-    primary_pressed=Color(88, 192, 226),
-    primary_subtle=Color(20, 42, 55),
+    # Brand — Luminous Slate-Teal tuned for dark obsidian surfaces
+    primary=Color(56, 178, 214),          # #38B2D6
+    primary_hover=Color(82, 195, 227),    # #52C3E3
+    primary_pressed=Color(40, 152, 186),  # #2898BA
+    primary_subtle=Color(20, 48, 62),     # #14303E
+    primary_border=Color(42, 98, 122),    # #2A627A
 
     # Semantic
-    success=Color(58, 178, 106),
-    warning=Color(228, 176, 52),
-    danger=Color(228, 82, 74),
-    info=Color(82, 156, 212),
+    success=Color(52, 211, 153),          # #34D399
+    success_subtle=Color(16, 51, 41),     # #103329
+    warning=Color(251, 191, 36),          # #FBBF24
+    warning_subtle=Color(59, 44, 16),     # #3B2C10
+    danger=Color(248, 113, 113),          # #F87171
+    danger_subtle=Color(61, 24, 28),      # #3D181C
+    info=Color(96, 165, 250),             # #60A5FA
+    info_subtle=Color(22, 42, 68),        # #162A44
 
-    # Surfaces
-    background=Color(18, 20, 24),
-    surface=Color(28, 31, 37),
-    surface_elevated=Color(38, 42, 50),
-    surface_sunken=Color(14, 16, 19),
+    # Obsidian neutral slate surfaces
+    background=Color(15, 19, 26),         # #0F131A
+    surface=Color(23, 28, 38),            # #171C26
+    surface_elevated=Color(32, 38, 52),   # #202634
+    surface_sunken=Color(12, 15, 21),     # #0C0F15
+    surface_hover=Color(30, 36, 49),      # #1E2431
 
-    # Sidebar
-    sidebar_bg=Color(14, 16, 20),
-    sidebar_text=Color(200, 208, 218),
-    sidebar_text_muted=Color(120, 130, 148),
+    # Deepened anchored sidebar
+    sidebar_bg=Color(11, 15, 23),         # #0B0F17
+    sidebar_border=Color(30, 38, 52),     # #1E2634
+    sidebar_text=Color(196, 206, 222),    # #C4CEDE
+    sidebar_text_muted=Color(112, 126, 148),  # #707E94
     sidebar_active_bg=Color(56, 163, 204, 40),
-    sidebar_hover_bg=Color(35, 40, 50),
-    sidebar_icon=Color(120, 130, 148),
+    sidebar_active_text=Color(241, 245, 249),
+    sidebar_accent=Color(56, 178, 214),
+    sidebar_hover_bg=Color(24, 31, 44),   # #181F2C
+    sidebar_icon=Color(138, 152, 174),    # #8A98AE
 
-    # Text
-    text_primary=Color(230, 234, 240),
-    text_secondary=Color(162, 170, 182),
-    text_tertiary=Color(112, 120, 134),
-    text_disabled=Color(72, 78, 88),
-    text_on_primary=Color(255, 255, 255),
-    text_on_danger=Color(255, 255, 255),
+    # High-contrast text
+    text_primary=Color(230, 236, 245),    # #E6ECF5
+    text_secondary=Color(155, 168, 188),  # #9BA8BC
+    text_tertiary=Color(114, 128, 149),   # #728095
+    text_disabled=Color(72, 82, 98),      # #485262
+    text_on_primary=Color(11, 15, 23),    # Crisp dark ink on luminous teal
+    text_on_danger=Color(15, 19, 26),
 
     # Borders
-    border=Color(48, 54, 64),
-    border_subtle=Color(38, 42, 50),
-    border_focus=Color(56, 163, 204),
+    border=Color(48, 58, 76),             # #303A4C
+    border_subtle=Color(36, 44, 58),      # #242C3A
+    border_focus=Color(56, 178, 214),     # #38B2D6
 
     # Status
-    status_online=Color(58, 178, 106),
-    status_offline=Color(112, 120, 134),
-    status_syncing=Color(82, 156, 212),
-    status_error=Color(228, 82, 74),
+    status_online=Color(52, 211, 153),
+    status_offline=Color(114, 128, 149),
+    status_syncing=Color(96, 165, 250),
+    status_error=Color(248, 113, 113),
 
     # Risk
-    risk_high=Color(228, 82, 74),
-    risk_medium=Color(228, 176, 52),
-    risk_low=Color(58, 178, 106),
+    risk_high=Color(248, 113, 113),
+    risk_medium=Color(251, 191, 36),
+    risk_low=Color(52, 211, 153),
+
+    # Chart series
+    chart_income=Color(52, 211, 153),
+    chart_expense=Color(248, 113, 113),
+    chart_net=Color(56, 178, 214),
+    chart_forecast=Color(96, 165, 250),
+    chart_band=Color(96, 165, 250, 52),
+    chart_grid=Color(36, 44, 58),
+    chart_axis=Color(155, 168, 188),
 )
 
 
-# ── Typography ─────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class TypographyScale:
-    """Typography tokens — font family and size scale."""
+    """Typography tokens — font family and size hierarchy."""
 
     family: str = "Segoe UI"
     family_mono: str = "Cascadia Code, Consolas, monospace"
 
-    # Size scale (px)
     size_xs: int = 11
     size_sm: int = 12
     size_base: int = 13
@@ -222,13 +268,11 @@ class TypographyScale:
     size_2xl: int = 24
     size_3xl: int = 32
 
-    # Weights
     weight_regular: int = 400
     weight_medium: int = 500
     weight_semibold: int = 600
     weight_bold: int = 700
 
-    # Line heights
     line_height_tight: float = 1.2
     line_height_normal: float = 1.45
     line_height_relaxed: float = 1.65
@@ -237,11 +281,9 @@ class TypographyScale:
 TYPOGRAPHY = TypographyScale()
 
 
-# ── Spacing ────────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class SpacingScale:
-    """Spacing tokens on a 4px base grid."""
+    """Spacing tokens on a strict 4px base grid."""
 
     xxs: int = 2
     xs: int = 4
@@ -257,8 +299,6 @@ class SpacingScale:
 SPACING = SpacingScale()
 
 
-# ── Radii ──────────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class RadiiScale:
     """Border radius tokens."""
@@ -267,18 +307,16 @@ class RadiiScale:
     sm: int = 4
     md: int = 6
     lg: int = 8
-    xl: int = 12
-    full: int = 9999
+    xl: int = 10
+    pill: int = 9999
 
 
 RADII = RadiiScale()
 
 
-# ── Elevation ──────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class ElevationTokens:
-    """Shadow / elevation tokens (CSS box-shadow syntax for QSS)."""
+    """Elevation descriptors (crisp hairlines preferred for high-DPI Qt)."""
 
     shadow_sm: str = "0 1px 2px rgba(0, 0, 0, 0.06)"
     shadow_md: str = "0 2px 8px rgba(0, 0, 0, 0.10)"
@@ -289,56 +327,49 @@ class ElevationTokens:
 ELEVATION = ElevationTokens()
 
 
-# ── Controls ───────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class ControlTokens:
-    """Standard control dimensions."""
+    """Standard component dimensions for consistent Windows desktop density."""
 
     height_sm: int = 28
-    height_md: int = 32
-    height_lg: int = 36
-    height_xl: int = 40
+    height_md: int = 34
+    height_lg: int = 38
+    height_xl: int = 42
 
     icon_sm: int = 16
-    icon_md: int = 20
-    icon_lg: int = 24
+    icon_md: int = 18
+    icon_lg: int = 22
 
-    sidebar_width: int = 240
-    sidebar_collapsed_width: int = 56
-    topbar_height: int = 48
+    sidebar_width: int = 236
+    sidebar_collapsed_width: int = 64
+    topbar_height: int = 56
     statusbar_height: int = 28
 
 
 CONTROLS = ControlTokens()
 
 
-# ── Animation ──────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class AnimationTokens:
-    """Animation duration tokens (milliseconds)."""
+    """Restrained animation duration tokens (milliseconds)."""
 
     instant: int = 50
     fast: int = 120
-    normal: int = 200
-    slow: int = 300
-    enter: int = 250
-    exit: int = 200
+    normal: int = 180
+    slow: int = 260
+    enter: int = 200
+    exit: int = 160
 
 
 ANIMATION = AnimationTokens()
 
 
-# ── Focus ──────────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class FocusTokens:
-    """Focus ring styling tokens."""
+    """Accessible focus ring tokens."""
 
     width: int = 2
-    offset: int = 2
-    # Color comes from palette.border_focus
+    offset: int = 1
 
 
 FOCUS = FocusTokens()

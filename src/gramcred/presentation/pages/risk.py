@@ -23,6 +23,7 @@ from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.domain.entities.risk import RiskLevel
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_evidence_text
 from gramcred.presentation.design_system.tokens import SPACING
 
 if TYPE_CHECKING:
@@ -77,6 +78,7 @@ class RiskPage(QWidget):
 
         self._factors_table = QTableWidget(0, 4)
         self._factors_table.setHorizontalHeaderLabels(["Code", "Points", "Source", "Evidence"])
+        self._factors_table.verticalHeader().setVisible(False)
         self._factors_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._factors_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._factors_table.setAlternatingRowColors(True)
@@ -135,7 +137,11 @@ class RiskPage(QWidget):
             self._factors_table.setItem(idx, 0, QTableWidgetItem(fac.code))
             self._factors_table.setItem(idx, 1, QTableWidgetItem(str(fac.points)))
             self._factors_table.setItem(idx, 2, QTableWidgetItem(fac.source))
-            self._factors_table.setItem(idx, 3, QTableWidgetItem(fac.evidence))
+            self._factors_table.setItem(
+                idx,
+                3,
+                QTableWidgetItem(format_evidence_text(fac.evidence)),
+            )
 
         if item.recommendations:
             rec_lines = [

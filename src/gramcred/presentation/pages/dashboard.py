@@ -29,6 +29,7 @@ class _MetricCard(QFrame):
         super().__init__(parent)
         self.setObjectName("MetricCard")
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACING.base, SPACING.md, SPACING.base, SPACING.md)
         layout.setSpacing(SPACING.xs)
         self._label = QLabel(label)
         self._label.setObjectName("MetricLabel")
@@ -58,6 +59,14 @@ class DashboardPage(QWidget):
         self._services = services
         self._actor = actor
         self.refresh()
+
+    def apply_theme(self, _palette: object) -> None:
+        """Theme hook called by MainWindow when the active palette switches."""
+        if hasattr(self._empty, "apply_theme"):
+            from gramcred.presentation.design_system.tokens import ColorPalette
+
+            if isinstance(_palette, ColorPalette):
+                self._empty.apply_theme(_palette)
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -103,10 +112,14 @@ class DashboardPage(QWidget):
         )
         self._empty.action_requested.connect(self.add_enterprise_requested.emit)
         layout.addWidget(self._empty, 1)
+        self._spacer = QWidget()
+        layout.addWidget(self._spacer, 1)
+        self._spacer.hide()
 
     def refresh(self) -> None:
         if self._services is None or self._actor is None:
             self._kpi_container.hide()
+            self._spacer.hide()
             self._empty.show()
             return
 
@@ -114,16 +127,19 @@ class DashboardPage(QWidget):
             snap = self._services.analytics.build_portfolio_snapshot(self._actor)
         except AuthorizationError:
             self._kpi_container.hide()
+            self._spacer.hide()
             self._empty.show()
             return
 
         if snap.total_enterprises == 0:
             self._kpi_container.hide()
+            self._spacer.hide()
             self._empty.show()
             return
 
         self._empty.hide()
         self._kpi_container.show()
+        self._spacer.show()
         self._cards["active_enterprises"].set_value(
             f"{snap.active_enterprises} / {snap.total_enterprises}"
         )

@@ -33,7 +33,13 @@ from gramcred.domain.entities.knowledge import (
 )
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
-from gramcred.presentation.design_system.tokens import RADII, SPACING, TYPOGRAPHY
+from gramcred.presentation.design_system.components.widgets import StatusBadge
+from gramcred.presentation.design_system.tokens import (
+    LIGHT_PALETTE,
+    SPACING,
+    TYPOGRAPHY,
+    ColorPalette,
+)
 
 if TYPE_CHECKING:
     from gramcred.domain.entities.identity import AuthenticatedContext
@@ -117,9 +123,17 @@ class KnowledgePage(QWidget):
         self._selected_category: KnowledgeCategory | None = None
         self._articles: list[KnowledgeArticle] = []
         self._active_article: KnowledgeArticle | None = None
+        self._palette: ColorPalette = LIGHT_PALETTE
         self._setup_ui()
         self._populate_categories()
         self._refresh_articles()
+
+    def apply_theme(self, palette: ColorPalette) -> None:
+        """Re-render theme-reactive HTML, empty state, and badges."""
+        self._palette = palette
+        self._empty_state.apply_theme(palette)
+        if self._active_article is not None:
+            self._display_article(self._active_article)
 
     def bind(self, services: AppServices, actor: AuthenticatedContext) -> None:
         """Bind live application services (Knowledge Center works even without binding)."""
@@ -147,13 +161,7 @@ class KnowledgePage(QWidget):
             title="Knowledge Center",
             subtitle="Offline guides for financials, forecasting, risk, enterprises, and troubleshooting",
         )
-        self._offline_badge = QLabel("Offline Ready")
-        self._offline_badge.setObjectName("StatusBadge")
-        self._offline_badge.setStyleSheet(
-            f"padding: 4px 10px; border-radius: {RADII.md}px; "
-            f"font-size: {TYPOGRAPHY.size_xs}px; font-weight: {TYPOGRAPHY.weight_semibold}; "
-            "background-color: rgba(22, 135, 67, 0.14); color: #168743;"
-        )
+        self._offline_badge = StatusBadge("Offline Ready", tone="success")
         header.add_action(self._offline_badge)
         layout.addWidget(header)
 
@@ -176,9 +184,8 @@ class KnowledgePage(QWidget):
         layout.addLayout(search_row)
 
         self._result_summary = QLabel("")
-        self._result_summary.setStyleSheet(
-            f"font-size: {TYPOGRAPHY.size_xs}px; color: #58606c;"
-        )
+        self._result_summary.setObjectName("MutedLabel")
+        self._result_summary.setStyleSheet(f"font-size: {TYPOGRAPHY.size_xs}px;")
         layout.addWidget(self._result_summary)
 
         # Three-pane content splitter: Categories | Article List | Reading View
@@ -196,7 +203,9 @@ class KnowledgePage(QWidget):
         cat_layout.addWidget(cat_title)
         self._category_list = QListWidget()
         self._category_list.setObjectName("KnowledgeCategoryList")
-        self._category_list.setMinimumWidth(190)
+        self._category_list.setMinimumWidth(224)
+        self._category_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._category_list.setWordWrap(True)
         self._category_list.currentItemChanged.connect(self._on_category_changed)
         cat_layout.addWidget(self._category_list, 1)
         splitter.addWidget(cat_panel)
@@ -214,6 +223,8 @@ class KnowledgePage(QWidget):
         self._article_list = QListWidget()
         self._article_list.setObjectName("KnowledgeArticleList")
         self._article_list.setMinimumWidth(240)
+        self._article_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._article_list.setWordWrap(True)
         self._article_list.currentRowChanged.connect(self._on_article_row_changed)
         list_layout.addWidget(self._article_list, 1)
         splitter.addWidget(list_panel)
@@ -349,29 +360,30 @@ class KnowledgePage(QWidget):
 
     def _display_article(self, article: KnowledgeArticle) -> None:
         self._active_article = article
+        p = self._palette
         cat_label = html.escape(CATEGORY_LABELS[article.category])
         tags_html = " ".join(
-            f"<span style='background: rgba(15,98,130,0.10); color: #0f6282; "
+            f"<span style='background: {p.primary_subtle.hex()}; color: {p.primary.hex()}; "
             f"padding: 2px 6px; border-radius: 4px; font-size: 11px;'>"
             f"{html.escape(tag)}</span>"
             for tag in article.tags
         )
         body_html = render_markdown_to_html(article.body_markdown)
         doc_html = f"""
-        <div style="font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; line-height: 1.55;">
-            <p style="font-size: 11px; color: #0f6282; font-weight: 600; margin-bottom: 4px;">
+        <div style="font-family: {TYPOGRAPHY.family}; font-size: {TYPOGRAPHY.size_base}px; line-height: 1.55; color: {p.text_primary.hex()};">
+            <p style="font-size: 11px; color: {p.primary.hex()}; font-weight: 600; margin-bottom: 4px;">
                 {cat_label} &bull; Offline Guide &bull; Updated {html.escape(article.updated_on)}
             </p>
-            <h1 style="margin-top: 2px; margin-bottom: 6px; font-size: 20px;">
+            <h1 style="margin-top: 2px; margin-bottom: 6px; font-size: 20px; color: {p.text_primary.hex()};">
                 {html.escape(article.title)}
             </h1>
-            <p style="color: #58606c; margin-top: 0; margin-bottom: 12px;">
+            <p style="color: {p.text_secondary.hex()}; margin-top: 0; margin-bottom: 12px;">
                 <i>{html.escape(article.summary)}</i>
             </p>
-            <hr style="border: none; border-top: 1px solid #d8dee6; margin-bottom: 12px;" />
+            <hr style="border: none; border-top: 1px solid {p.border_subtle.hex()}; margin-bottom: 12px;" />
             {body_html}
-            <hr style="border: none; border-top: 1px solid #d8dee6; margin-top: 16px;" />
-            <p style="font-size: 11px; color: #58606c;"><b>Tags:</b> {tags_html}</p>
+            <hr style="border: none; border-top: 1px solid {p.border_subtle.hex()}; margin-top: 16px;" />
+            <p style="font-size: 11px; color: {p.text_secondary.hex()};"><b>Tags:</b> {tags_html}</p>
         </div>
         """
         self._reader.setHtml(doc_html)
@@ -398,8 +410,11 @@ class KnowledgePage(QWidget):
         )
         self._related_layout.addWidget(label)
         for rel in related:
-            btn = QPushButton(rel.title)
-            btn.setObjectName("SecondaryButton")
+            short = rel.title if len(rel.title) <= 28 else rel.title[:26].rstrip() + "…"
+            btn = QPushButton(short)
+            btn.setObjectName("ChipButton")
+            btn.setToolTip(rel.title)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, rid=rel.id: self.open_article_by_id(rid))
             self._related_layout.addWidget(btn)
         self._related_layout.addStretch()

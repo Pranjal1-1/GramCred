@@ -320,6 +320,7 @@ class EnterprisesPage(QWidget):
         self._table.setHorizontalHeaderLabels(
             ["Code", "Name", "Sector", "Location", "Status", "Version"]
         )
+        self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

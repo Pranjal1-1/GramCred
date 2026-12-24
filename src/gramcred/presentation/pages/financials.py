@@ -38,6 +38,7 @@ from gramcred.domain.entities.financial import (
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_currency
 from gramcred.presentation.design_system.tokens import SPACING
 
 logger = structlog.get_logger("gramcred.ui.financials")
@@ -187,7 +188,8 @@ class _CsvImportDialog(QDialog):
         layout.addWidget(self._summary_label)
 
         self._preview_table = QTableWidget(0, 4)
-        self._preview_table.setHorizontalHeaderLabels(["Row", "Status", "Amount (minor)", "Error"])
+        self._preview_table.setHorizontalHeaderLabels(["Row", "Status", "Amount", "Error"])
+        self._preview_table.verticalHeader().setVisible(False)
         self._preview_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self._preview_table, 1)
@@ -234,7 +236,7 @@ class _CsvImportDialog(QDialog):
         for idx, row in enumerate(preview.rows):
             self._preview_table.setItem(idx, 0, QTableWidgetItem(str(row.row_number)))
             self._preview_table.setItem(idx, 1, QTableWidgetItem(row.status))
-            self._preview_table.setItem(idx, 2, QTableWidgetItem(str(row.amount_minor)))
+            self._preview_table.setItem(idx, 2, QTableWidgetItem(format_currency(row.amount_minor)))
             self._preview_table.setItem(idx, 3, QTableWidgetItem(row.error or "-"))
 
     def _commit(self) -> None:
@@ -312,6 +314,7 @@ class FinancialsPage(QWidget):
 
         self._table = QTableWidget(0, 5)
         self._table.setHorizontalHeaderLabels(["Date", "Type", "Category", "Description", "Amount"])
+        self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._table.setAlternatingRowColors(True)

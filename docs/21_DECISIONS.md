@@ -318,6 +318,25 @@ Decision:
 Consequences:
 Knowledge Center and grounded offline AI explanations work immediately with zero internet access and full data protection. Open-ended conversational generative AI (local Ollama/llama.cpp or cloud APIs) remains intentionally unconfigured until a real model runtime or approved external provider is installed and explicitly consented to by the user.
 
+## ADR-027 — Stage B Calm Precision Fintech design system and application shell
+
+Status: Accepted
+
+Context:
+The Phase 1 visual UI audit captured live Light and Dark screenshots revealing 8 rendering/usability defects (unpainted Light Mode sidebar background, clipped TopBar buttons and invisible theme icon, white vertical table headers in Dark Mode, Dashboard vertical stretch void, `Verify _Save Copy` mnemonic bug, colored emoji sidebar icons, `"Ai"` / `"Admin"` breadcrumbs, and hardcoded light colors in Knowledge/AI pages), plus raw minor-unit integers and raw ISO timestamps leaking into UI text.
+
+Decision:
+- Establish the **Calm Precision Fintech** design tokens (`#0B6E8C` / `#38B2D6` deep slate-teal, neutral slate Light/Dark surfaces, semantic subtle tints, chart palette tokens, 4px spacing grid).
+- Add a dependency-free SVG vector icon system (`icons.py` using `PySide6.QtSvg`) replacing emoji glyphs, sharp across 100%-200% Windows DPI scaling.
+- Add centralized `formatters.py` (exact `Decimal` currency formatting, compact axis ticks, human dates/timestamps, file sizes, risk evidence minor-unit rewriting, user initials).
+- Add reusable fintech components (`KpiCard`, `StatusBadge`, `SectionCard`, `RiskGaugeBar`, `Banner`, `ToastNotification`) and theme-aware `PySide6.QtCharts` wrappers (`IncomeExpenseBarChart`, `CashFlowLineChart`, `ForecastBandChart`, `RiskDonutChart`).
+- Redesign `Sidebar` (grouped sections, collapsible 236px/64px rail, styled viewport, encryption footer), `TopBar` (proper display breadcrumbs, search pill, compact status badge, 34x34 theme toggle, user profile chip), `StatusBar`, `PageHeader`, `EmptyState`, and `MainWindow` toast/theme propagation.
+- Polish `LoginDialog` and `RecoveryKeyDialog` (brand header, copy key button, password visibility toggle).
+- Fix all 8 audit bugs without altering business logic, cryptography, auth, or RBAC.
+
+Consequences:
+GramCred now has a cohesive, high-contrast Light/Dark foundation ready for Stage C (Dashboard, Enterprises, Financials), Stage D (Forecasting, Risk, Analytics, Reports), and Stage E (Knowledge, AI Assistant, Documents, Admin, Settings) page redesigns.
+
 ---
 
 Add new ADRs as the project evolves.

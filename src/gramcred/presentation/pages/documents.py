@@ -24,6 +24,7 @@ from gramcred.domain.entities.enterprise import DocumentIntegrityError, Document
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
+from gramcred.presentation.design_system.formatters import format_bytes
 from gramcred.presentation.design_system.tokens import SPACING
 
 if TYPE_CHECKING:
@@ -60,7 +61,7 @@ class DocumentsPage(QWidget):
         self._attach_btn.clicked.connect(self._attach_file)
         header.add_action(self._attach_btn)
 
-        self._export_btn = QPushButton("Verify & Save Copy")
+        self._export_btn = QPushButton("Verify && Save Copy")
         self._export_btn.setObjectName("SecondaryButton")
         self._export_btn.clicked.connect(self._verify_and_save)
         header.add_action(self._export_btn)
@@ -87,8 +88,9 @@ class DocumentsPage(QWidget):
 
         self._table = QTableWidget(0, 5)
         self._table.setHorizontalHeaderLabels(
-            ["Filename", "Type", "Size (bytes)", "Encrypted", "SHA-256"]
+            ["Filename", "Type", "Size", "Encrypted", "SHA-256"]
         )
+        self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -137,7 +139,7 @@ class DocumentsPage(QWidget):
         for idx, doc in enumerate(self._docs):
             self._table.setItem(idx, 0, QTableWidgetItem(doc.filename))
             self._table.setItem(idx, 1, QTableWidgetItem(doc.mime_type))
-            self._table.setItem(idx, 2, QTableWidgetItem(str(doc.size_bytes)))
+            self._table.setItem(idx, 2, QTableWidgetItem(format_bytes(doc.size_bytes)))
             self._table.setItem(idx, 3, QTableWidgetItem("Yes" if doc.encrypted else "No"))
             self._table.setItem(idx, 4, QTableWidgetItem(doc.sha256[:16] + "..."))
 

@@ -179,6 +179,7 @@ class TestKnowledgeAndAiUi:
 
         page._prompt_input.setText("Summarize Alpha financials")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         rendered = page._chat_view.toPlainText()
         assert "4,321.00" in rendered
         assert "ADVISORY ONLY" in rendered
@@ -199,6 +200,7 @@ class TestKnowledgeAndAiUi:
         assert "UNAVAILABLE" in page._provider_badge.text()
         page._prompt_input.setText("Test unavailable model")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         assert page._error_banner.isVisibleTo(page)
         assert "configured" in page._error_banner.text().lower()
 
@@ -211,6 +213,7 @@ class TestKnowledgeAndAiUi:
         assert not page._consent_checkbox.isChecked()
         page._prompt_input.setText("Test cloud without consent")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         assert page._error_banner.isVisibleTo(page)
         assert "consent" in page._error_banner.text().lower()
 
@@ -251,5 +254,6 @@ class TestKnowledgeAndAiUi:
                 break
         page._prompt_input.setText("Try restricted financials")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         assert page._error_banner.isVisibleTo(page)
         assert "permission denied" in page._error_banner.text().lower()

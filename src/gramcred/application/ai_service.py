@@ -30,6 +30,7 @@ from gramcred.domain.entities.ai import (
 )
 from gramcred.domain.entities.identity import AuthorizationError, Permission
 from gramcred.domain.value_objects import new_id, utc_now_iso
+from gramcred.infrastructure.database.engine import connection_read
 
 if TYPE_CHECKING:
     import sqlite3
@@ -587,14 +588,15 @@ class AiAssistantService:
             )
 
         # Portfolio-wide report requires explicit portfolio scope (enterprise_id=None).
-        row = self._conn.execute(
-            """
-            SELECT id, report_type, title, content_sha256, payload_json, created_at
-            FROM reports
-            ORDER BY created_at DESC
-            LIMIT 1
-            """
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, report_type, title, content_sha256, payload_json, created_at
+                FROM reports
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ).fetchone()
         if row is None:
             return AiContextBundle(scope=scope, facts={"mode": "none"})
 

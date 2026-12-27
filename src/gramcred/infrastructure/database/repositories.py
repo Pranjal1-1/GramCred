@@ -18,7 +18,7 @@ from gramcred.domain.ports import (
     SettingsRepository,
 )
 from gramcred.domain.value_objects import new_id, utc_now_iso
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 
 
 class SqliteRepository(Repository):
@@ -30,7 +30,8 @@ class SqliteRepository(Repository):
     def health_check(self) -> bool:
         """Return True if a trivial query succeeds on the connection."""
         try:
-            row = self._conn.execute("SELECT 1").fetchone()
+            with connection_read(self._conn):
+                row = self._conn.execute("SELECT 1").fetchone()
             return row is not None and int(row[0]) == 1
         except sqlite3.Error:
             return False
@@ -40,10 +41,11 @@ class SqliteSettingsRepository(SqliteRepository, SettingsRepository):
     """SQLite adapter for application key-value system settings."""
 
     def get(self, key: str) -> str | None:
-        row = self._conn.execute(
-            "SELECT value FROM system_settings WHERE key = ?",
-            (key,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                "SELECT value FROM system_settings WHERE key = ?",
+                (key,),
+            ).fetchone()
         return str(row["value"]) if row is not None else None
 
     def set(self, key: str, value: str, description: str = "") -> None:
@@ -73,9 +75,10 @@ class SqliteSettingsRepository(SqliteRepository, SettingsRepository):
             return cursor.rowcount > 0
 
     def list_all(self) -> dict[str, str]:
-        rows = self._conn.execute(
-            "SELECT key, value FROM system_settings ORDER BY key ASC"
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                "SELECT key, value FROM system_settings ORDER BY key ASC"
+            ).fetchall()
         return {str(row["key"]): str(row["value"]) for row in rows}
 
 
@@ -134,29 +137,30 @@ class SqliteAuditLogger(SqliteRepository, AuditLogger):
         bounded_limit = max(1, min(int(limit), 1000))
         bounded_offset = max(0, int(offset))
 
-        if event_type is not None:
-            rows = self._conn.execute(
-                """
-                SELECT id, event_type, actor, entity_type, entity_id,
-                       summary, metadata_json, created_at
-                FROM audit_events
-                WHERE event_type = ?
-                ORDER BY created_at DESC, id DESC
-                LIMIT ? OFFSET ?
-                """,
-                (event_type, bounded_limit, bounded_offset),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT id, event_type, actor, entity_type, entity_id,
-                       summary, metadata_json, created_at
-                FROM audit_events
-                ORDER BY created_at DESC, id DESC
-                LIMIT ? OFFSET ?
-                """,
-                (bounded_limit, bounded_offset),
-            ).fetchall()
+        with connection_read(self._conn):
+            if event_type is not None:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, event_type, actor, entity_type, entity_id,
+                           summary, metadata_json, created_at
+                    FROM audit_events
+                    WHERE event_type = ?
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (event_type, bounded_limit, bounded_offset),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, event_type, actor, entity_type, entity_id,
+                           summary, metadata_json, created_at
+                    FROM audit_events
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (bounded_limit, bounded_offset),
+                ).fetchall()
 
         return [
             AuditEvent(
@@ -205,29 +209,31 @@ class SqliteBackupMetadataRepository(SqliteRepository):
             )
 
     def get(self, backup_id: str) -> BackupRecord | None:
-        row = self._conn.execute(
-            """
-            SELECT id, file_path, sha256, size_bytes, schema_version,
-                   encrypted, verified, note, created_at
-            FROM backups
-            WHERE id = ?
-            """,
-            (backup_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, file_path, sha256, size_bytes, schema_version,
+                       encrypted, verified, note, created_at
+                FROM backups
+                WHERE id = ?
+                """,
+                (backup_id,),
+            ).fetchone()
         return self._row_to_record(row) if row is not None else None
 
     def list_recent(self, limit: int = 50) -> list[BackupRecord]:
         bounded_limit = max(1, min(int(limit), 500))
-        rows = self._conn.execute(
-            """
-            SELECT id, file_path, sha256, size_bytes, schema_version,
-                   encrypted, verified, note, created_at
-            FROM backups
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            """,
-            (bounded_limit,),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, file_path, sha256, size_bytes, schema_version,
+                       encrypted, verified, note, created_at
+                FROM backups
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (bounded_limit,),
+            ).fetchall()
         return [self._row_to_record(row) for row in rows]
 
     @staticmethod

@@ -8,12 +8,14 @@ import io
 import json
 import os
 import tempfile
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from gramcred.domain.entities.enterprise import EnterpriseStatus
+from gramcred.domain.entities.financial import MonthlyFlowBucket, Transaction
 from gramcred.domain.entities.identity import AuthorizationError, Permission
 from gramcred.domain.entities.risk import RiskLevel
 from gramcred.domain.value_objects import new_id, utc_now_iso
@@ -62,6 +64,44 @@ class PortfolioSnapshot:
             "risk_medium_count": self.risk_medium_count,
             "risk_high_count": self.risk_high_count,
         }
+
+
+@dataclass(frozen=True)
+class EnterprisePerformanceRow:
+    """Exact enterprise summary row for the Dashboard performance table."""
+
+    enterprise_id: str
+    enterprise_name: str
+    income_minor: int
+    expense_minor: int
+    net_minor: int
+    risk_label: str
+
+
+@dataclass(frozen=True)
+class DashboardSummary:
+    """Bounded, DB-aggregated summary powering the Dashboard without UI reversal logic."""
+
+    scoped_enterprise_count: int
+    active_enterprise_count: int
+    archived_enterprise_count: int
+    total_income_minor: int
+    total_expense_minor: int
+    net_cash_flow_minor: int
+    total_loan_disbursed_minor: int
+    total_loan_repaid_minor: int
+    outstanding_loan_minor: int
+    income_tx_count: int
+    expense_tx_count: int
+    risk_low_count: int
+    risk_medium_count: int
+    risk_high_count: int
+    monthly_flows: tuple[MonthlyFlowBucket, ...]
+    performance_rows: tuple[EnterprisePerformanceRow, ...]
+    recent_transactions: tuple[Transaction, ...]
+    enterprise_names: dict[str, str]
+    can_read_financials: bool
+    currency: str = "INR"
 
 
 @dataclass(frozen=True)
@@ -142,6 +182,153 @@ class AnalyticsService:
             risk_low_count=risk_low,
             risk_medium_count=risk_med,
             risk_high_count=risk_high,
+            currency=currency,
+        )
+
+    def build_dashboard_summary(
+        self,
+        actor: AuthenticatedContext,
+        *,
+        enterprise_id: str | None = None,
+        from_date: str | None = None,
+        currency: str = "INR",
+        max_months: int = 24,
+        recent_limit: int = 8,
+    ) -> DashboardSummary:
+        """Compute bounded Dashboard KPIs, chart buckets, and recent entries in SQL."""
+        all_ents = self._enterprise_repo.list_enterprises(limit=500)
+        scoped_ents = (
+            [e for e in all_ents if e.id == enterprise_id]
+            if enterprise_id
+            else all_ents
+        )
+        ent_names = {e.id: f"{e.code} — {e.name}" for e in all_ents}
+        active_count = sum(1 for e in scoped_ents if e.status == EnterpriseStatus.ACTIVE)
+        archived_count = sum(1 for e in scoped_ents if e.status == EnterpriseStatus.ARCHIVED)
+
+        total_inc = 0
+        total_exp = 0
+        total_disb = 0
+        total_repaid = 0
+        inc_tx_count = 0
+        exp_tx_count = 0
+        risk_low = 0
+        risk_med = 0
+        risk_high = 0
+        can_fin = True
+        monthly_inc: dict[str, int] = defaultdict(int)
+        monthly_exp: dict[str, int] = defaultdict(int)
+        monthly_inc_cnt: dict[str, int] = defaultdict(int)
+        monthly_exp_cnt: dict[str, int] = defaultdict(int)
+        perf_rows: list[EnterprisePerformanceRow] = []
+
+        for ent in scoped_ents:
+            ent_inc = 0
+            ent_exp = 0
+            try:
+                summary = self._financial_service.get_summary(
+                    actor,
+                    ent.id,
+                    currency=currency,
+                    from_date=from_date,
+                )
+                ent_inc = summary.total_income_minor
+                ent_exp = summary.total_expense_minor
+                total_disb += summary.total_loan_disbursed_minor
+                total_repaid += summary.total_repayment_minor
+
+                for bucket in self._financial_service.get_monthly_flows(
+                    actor,
+                    ent.id,
+                    currency=currency,
+                    from_date=from_date,
+                    max_months=max_months,
+                ):
+                    monthly_inc[bucket.period] += bucket.income_minor
+                    monthly_exp[bucket.period] += bucket.expense_minor
+                    monthly_inc_cnt[bucket.period] += bucket.income_count
+                    monthly_exp_cnt[bucket.period] += bucket.expense_count
+                    inc_tx_count += bucket.income_count
+                    exp_tx_count += bucket.expense_count
+            except AuthorizationError:
+                can_fin = False
+
+            total_inc += ent_inc
+            total_exp += ent_exp
+
+            risk_label = "Unassessed"
+            try:
+                assessments = self._risk_repo.list_for_enterprise(ent.id, limit=1)
+                if assessments:
+                    lvl = assessments[0].level
+                    if lvl == RiskLevel.LOW:
+                        risk_low += 1
+                    elif lvl == RiskLevel.MEDIUM:
+                        risk_med += 1
+                    else:
+                        risk_high += 1
+                    risk_label = f"{lvl.value.title()} ({assessments[0].score})"
+            except AuthorizationError:
+                risk_label = "Restricted"
+
+            perf_rows.append(
+                EnterprisePerformanceRow(
+                    enterprise_id=ent.id,
+                    enterprise_name=ent.name,
+                    income_minor=ent_inc,
+                    expense_minor=ent_exp,
+                    net_minor=ent_inc - ent_exp,
+                    risk_label=risk_label,
+                )
+            )
+
+        perf_rows.sort(key=lambda r: r.net_minor, reverse=True)
+        periods = sorted(set(monthly_inc.keys()) | set(monthly_exp.keys()))[-max_months:]
+        buckets = tuple(
+            MonthlyFlowBucket(
+                period=ym,
+                income_minor=monthly_inc[ym],
+                expense_minor=monthly_exp[ym],
+                income_count=monthly_inc_cnt[ym],
+                expense_count=monthly_exp_cnt[ym],
+            )
+            for ym in periods
+        )
+
+        recent_txs: tuple[Transaction, ...] = ()
+        if can_fin and scoped_ents:
+            try:
+                recent_txs = tuple(
+                    self._financial_service.list_recent_effective(
+                        actor,
+                        [e.id for e in scoped_ents],
+                        from_date=from_date,
+                        limit=recent_limit,
+                    )
+                )
+            except AuthorizationError:
+                can_fin = False
+
+        return DashboardSummary(
+            scoped_enterprise_count=len(scoped_ents),
+            active_enterprise_count=active_count,
+            archived_enterprise_count=archived_count,
+            total_income_minor=total_inc,
+            total_expense_minor=total_exp,
+            net_cash_flow_minor=total_inc - total_exp,
+            total_loan_disbursed_minor=total_disb,
+            total_loan_repaid_minor=total_repaid,
+            outstanding_loan_minor=max(0, total_disb - total_repaid),
+            income_tx_count=inc_tx_count,
+            expense_tx_count=exp_tx_count,
+            risk_low_count=risk_low,
+            risk_medium_count=risk_med,
+            risk_high_count=risk_high,
+            monthly_flows=buckets,
+            performance_rows=tuple(perf_rows),
+            recent_transactions=recent_txs,
+            enterprise_names=ent_names,
+            can_read_financials=can_fin,
             currency=currency,
         )
 

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QCheckBox,
     QComboBox,
     QFrame,
@@ -63,6 +62,7 @@ from gramcred.presentation.pages.knowledge import render_markdown_to_html
 
 if TYPE_CHECKING:
     from gramcred.domain.entities.identity import AuthenticatedContext
+    from gramcred.presentation.design_system.db_executor import DbExecutor
     from gramcred.presentation.services import AppServices
 
 
@@ -77,6 +77,7 @@ class AiAssistantPage(QWidget):
         self._enterprise_names: dict[str, str] = {}
         self._active_conversation_id: str | None = None
         self._messages: list[AiMessage] = []
+        self._db_executor: DbExecutor | None = None
         self._palette: ColorPalette = LIGHT_PALETTE
         self._setup_ui()
 
@@ -569,11 +570,26 @@ class AiAssistantPage(QWidget):
         self._error_banner.hide()
         self._error_banner.setText("")
 
+    def set_db_executor(self, executor: DbExecutor | None) -> None:
+        """Attach optional serialized DbExecutor for non-blocking AI requests."""
+        self._db_executor = executor
+
     def _set_loading(self, loading: bool) -> None:
         self._loading_label.setVisible(loading)
         self._send_btn.setEnabled(not loading)
         self._prompt_input.setEnabled(not loading)
-        QApplication.processEvents()
+
+    def _handle_send_error(self, exc: Exception, ent_id: str | None) -> None:
+        if isinstance(exc, (CloudAiConsentRequiredError, AiProviderUnavailableError)):
+            self._show_error(str(exc))
+            self._reload_active_messages_safely(ent_id)
+        elif isinstance(exc, AuthorizationError):
+            self._show_error(f"Permission denied: {exc}")
+        elif isinstance(exc, (ValueError, AiError)):
+            self._show_error(str(exc))
+            self._reload_active_messages_safely(ent_id)
+        else:
+            self._show_error("An unexpected error occurred while processing your request.")
 
     def _send_prompt(self) -> None:
         if self._services is None or self._actor is None:
@@ -592,41 +608,61 @@ class AiAssistantPage(QWidget):
         scope = self._selected_scope()
         provider_id = self._selected_provider_id()
         consent = self._consent_checkbox.isChecked()
+        services = self._services
+        actor = self._actor
+        conv_id = self._active_conversation_id
 
         self._clear_error()
         self._set_loading(True)
-        try:
-            conv, _user_msg, _reply = self._services.ai.send_message(
-                self._actor,
+
+        def _execute() -> tuple[str, list[AiMessage]]:
+            conv, _user_msg, _reply = services.ai.send_message(
+                actor,
                 prompt,
-                conversation_id=self._active_conversation_id,
+                conversation_id=conv_id,
                 enterprise_id=ent_id,
                 context_scope=scope,
                 provider_id=provider_id,
                 external_consent_granted=consent,
             )
-            self._active_conversation_id = conv.id
+            msgs = services.ai.get_messages(actor, conv.id, enterprise_id=ent_id)
+            return conv.id, msgs
+
+        def _on_ok(payload: tuple[str, list[AiMessage]]) -> None:
+            new_conv_id, msgs = payload
+            self._set_loading(False)
+            if self._selected_enterprise_id() != ent_id:
+                self._refresh_conversations()
+                return
+            self._active_conversation_id = new_conv_id
             self._prompt_input.clear()
-            self._messages = self._services.ai.get_messages(
-                self._actor,
-                conv.id,
-                enterprise_id=ent_id,
-            )
+            self._messages = msgs
             self._refresh_conversations()
             self._render_messages()
-        except CloudAiConsentRequiredError as exc:
-            self._show_error(str(exc))
-            self._reload_active_messages_safely(ent_id)
-        except AiProviderUnavailableError as exc:
-            self._show_error(str(exc))
-            self._reload_active_messages_safely(ent_id)
-        except AuthorizationError as exc:
-            self._show_error(f"Permission denied: {exc}")
-        except (ValueError, AiError) as exc:
-            self._show_error(str(exc))
-            self._reload_active_messages_safely(ent_id)
-        finally:
+
+        def _on_err(exc: Exception) -> None:
             self._set_loading(False)
+            if self._selected_enterprise_id() != ent_id:
+                return
+            self._handle_send_error(exc, ent_id)
+
+        executor = getattr(self, "_db_executor", None)
+        if executor is not None:
+            handle = executor.submit(
+                "ai_send_message",
+                _execute,
+                on_success=_on_ok,
+                on_error=_on_err,
+            )
+            if handle is not None:
+                return
+            self._set_loading(False)
+            return
+
+        try:
+            _on_ok(_execute())
+        except Exception as exc:
+            _on_err(exc)
 
     def _reload_active_messages_safely(self, enterprise_id: str | None) -> None:
         if self._services is None or self._actor is None:

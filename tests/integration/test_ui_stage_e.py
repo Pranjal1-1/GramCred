@@ -129,6 +129,7 @@ class TestStageEUiRedesign:
         page._scope_combo.setCurrentIndex(idx_scope)
         page._prompt_input.setText("Alpha cash flow")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         assert "1,500.00" in page._chat_view.toPlainText()
 
         # Switch to Enterprise B -> isolated history is empty.

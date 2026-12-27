@@ -28,6 +28,14 @@ from gramcred.presentation.design_system.components.sidebar import (
 from gramcred.presentation.design_system.components.status_bar import StatusBar
 from gramcred.presentation.design_system.components.top_bar import TopBar
 from gramcred.presentation.design_system.components.widgets import ToastNotification
+from gramcred.presentation.design_system.db_executor import DbExecutor
+from gramcred.presentation.design_system.event_bus import (
+    EVENT_PAGE_INVALIDATIONS,
+    AppEvent,
+    AppEventBus,
+    VaultStateChanged,
+)
+from gramcred.presentation.design_system.task_runner import TaskRunner
 from gramcred.presentation.pages.admin import AdminPage
 from gramcred.presentation.pages.ai_assistant import AiAssistantPage
 from gramcred.presentation.pages.analytics import AnalyticsPage
@@ -96,7 +104,11 @@ class MainWindow(QMainWindow):
         self._actor = actor
         self._page_indices = {}
         self._current_page = "dashboard"
+        self._dirty_pages: set[str] = set()
         self._vault_flush_callback: Callable[[], bool] | None = None
+        self._db_executor = DbExecutor(parent=self)
+        self._task_runner = TaskRunner(parent=self)
+        self._event_bus = AppEventBus(parent=self)
 
         self._configure_window()
         self._build_layout()
@@ -240,6 +252,34 @@ class MainWindow(QMainWindow):
         )
         self._theme.theme_changed.connect(self._on_theme_changed)
         self._theme.theme_changed.connect(self._persist_theme_preference)
+        self._event_bus.subscribe(AppEvent, self._on_app_event, owner=self)
+
+    def _on_app_event(self, event: AppEvent) -> None:
+        affected = EVENT_PAGE_INVALIDATIONS.get(type(event), frozenset())
+        for key in affected:
+            if key != self._current_page:
+                self._dirty_pages.add(key)
+
+    def _refresh_page_if_dirty(self, key: str) -> None:
+        if key not in self._dirty_pages:
+            return
+        self._dirty_pages.discard(key)
+        page_map: dict[str, object] = {
+            "dashboard": self._dashboard_page,
+            "enterprises": self._enterprises_page,
+            "financials": self._financials_page,
+            "forecasting": self._forecasting_page,
+            "risk": self._risk_page,
+            "analytics": self._analytics_page,
+            "reports": self._reports_page,
+            "documents": self._documents_page,
+            "admin": self._admin_page,
+            "settings": self._settings_page,
+        }
+        target = page_map.get(key)
+        refresh_fn = getattr(target, "refresh", None)
+        if callable(refresh_fn):
+            refresh_fn()
 
     def _setup_shortcuts(self) -> None:
         theme_action = QAction("Toggle Theme", self)
@@ -274,6 +314,7 @@ class MainWindow(QMainWindow):
             self._sidebar.set_active(key)
             display_title = NAV_DISPLAY_TITLES.get(key, key.replace("_", " ").title())
             self._top_bar.set_context(display_title)
+            self._refresh_page_if_dirty(key)
             logger.info("navigation", page=key)
 
     def _on_search_requested(self) -> None:
@@ -291,10 +332,14 @@ class MainWindow(QMainWindow):
     def notify_vault_save_status(self, ok: bool, message: str) -> None:
         """Surface encrypted vault persistence status and failures clearly."""
         self._status_bar.set_database_status(ok, message)
+        self._event_bus.publish(VaultStateChanged(ok=ok, message=message))
         if not ok:
             self.show_toast(message, tone="danger", duration_ms=6500)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        # Ordered safe shutdown: stop IO workers and drain DB lane BEFORE vault flush/close.
+        self._task_runner.shutdown(timeout_ms=5000)
+        self._db_executor.shutdown(timeout_ms=5000)
         if self._vault_flush_callback is not None:
             try:
                 self._vault_flush_callback()
@@ -320,6 +365,9 @@ class MainWindow(QMainWindow):
         """Attach authenticated live application services to all wired pages."""
         self._enterprise_service = services.enterprises
         self._actor = actor
+        self._db_executor.attach_connection(services.conn)
+        self._financials_page.set_event_bus(self._event_bus)
+        self._ai_page.set_db_executor(self._db_executor)
         self._update_user_display(actor)
         self._dashboard_page.bind(services, actor)
         self._enterprises_page.set_context(services.enterprises, actor, app_services=services)

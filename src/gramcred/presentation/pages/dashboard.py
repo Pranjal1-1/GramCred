@@ -7,7 +7,6 @@ fabricated historical trends.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
@@ -28,10 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gramcred.domain.entities.enterprise import EnterpriseStatus
 from gramcred.domain.entities.financial import TransactionType
 from gramcred.domain.entities.identity import AuthorizationError
-from gramcred.domain.entities.risk import RiskLevel
 from gramcred.presentation.design_system.charts import (
     CashFlowLineChart,
     IncomeExpenseBarChart,
@@ -57,7 +54,6 @@ from gramcred.presentation.design_system.tokens import (
 )
 
 if TYPE_CHECKING:
-    from gramcred.domain.entities.financial import Transaction
     from gramcred.domain.entities.identity import AuthenticatedContext
     from gramcred.presentation.services import AppServices
 
@@ -328,114 +324,52 @@ class DashboardPage(QWidget):
             self._empty.show()
             return
 
+        selected_ent_id = str(self._ent_combo.currentData() or "") or None
+        range_key = str(self._date_combo.currentData() or "all")
+        cutoff = _cutoff_date(range_key)
+
         try:
-            all_ents = self._services.enterprises.list_enterprises(self._actor, limit=500)
+            ds = self._services.analytics.build_dashboard_summary(
+                self._actor,
+                enterprise_id=selected_ent_id,
+                from_date=cutoff,
+            )
         except AuthorizationError:
             self._kpi_container.hide()
             self._empty.show()
             return
 
-        if not all_ents:
+        if ds.scoped_enterprise_count == 0:
             self._kpi_container.hide()
             self._empty.show()
             return
 
-        selected_ent_id = str(self._ent_combo.currentData() or "")
-        range_key = str(self._date_combo.currentData() or "all")
-        cutoff = _cutoff_date(range_key)
-
-        scoped_ents = (
-            [e for e in all_ents if e.id == selected_ent_id]
-            if selected_ent_id
-            else all_ents
-        )
-        ent_names = {e.id: f"{e.code} — {e.name}" for e in all_ents}
-
-        total_income = 0
-        total_expense = 0
-        total_disbursed = 0
-        total_repaid = 0
-        income_tx_count = 0
-        expense_tx_count = 0
-        risk_counts = {RiskLevel.LOW: 0, RiskLevel.MEDIUM: 0, RiskLevel.HIGH: 0}
-        monthly_inc: dict[str, int] = defaultdict(int)
-        monthly_exp: dict[str, int] = defaultdict(int)
-        perf_rows: list[tuple[str, int, int, int, str]] = []
-        recent_txs: list[Transaction] = []
-        currency = "INR"
-
-        can_fin = True
-        for ent in scoped_ents:
-            ent_inc = 0
-            ent_exp = 0
-            try:
-                txs = self._services.financials.list_transactions(
-                    self._actor, ent.id, limit=5000
-                )
-            except AuthorizationError:
-                can_fin = False
-                txs = []
-
-            reversed_ids = {t.reversal_of_id for t in txs if t.reversal_of_id is not None}
-            effective = [
-                t
-                for t in txs
-                if t.tx_type != TransactionType.REVERSAL
-                and t.id not in reversed_ids
-                and (cutoff is None or t.occurred_on >= cutoff)
-            ]
-            for tx in effective:
-                currency = tx.currency
-                ym = tx.occurred_on[:7]
-                if tx.tx_type == TransactionType.INCOME:
-                    ent_inc += tx.amount_minor
-                    monthly_inc[ym] += tx.amount_minor
-                    income_tx_count += 1
-                elif tx.tx_type == TransactionType.EXPENSE:
-                    ent_exp += tx.amount_minor
-                    monthly_exp[ym] += tx.amount_minor
-                    expense_tx_count += 1
-                elif tx.tx_type == TransactionType.LOAN_DISBURSEMENT:
-                    total_disbursed += tx.amount_minor
-                elif tx.tx_type == TransactionType.REPAYMENT:
-                    total_repaid += tx.amount_minor
-                recent_txs.append(tx)
-
-            total_income += ent_inc
-            total_expense += ent_exp
-
-            risk_label = "Unassessed"
-            try:
-                assessments = self._services.risk.list_assessments(self._actor, ent.id, limit=1)
-                if assessments:
-                    lvl = assessments[0].level
-                    risk_counts[lvl] += 1
-                    risk_label = f"{lvl.value.title()} ({assessments[0].score})"
-            except AuthorizationError:
-                risk_label = "Restricted"
-
-            perf_rows.append((ent.name, ent_inc, ent_exp, ent_inc - ent_exp, risk_label))
-
-        net_cash_flow = total_income - total_expense
-        outstanding_loans = max(0, total_disbursed - total_repaid)
-        active_count = sum(1 for e in scoped_ents if e.status == EnterpriseStatus.ACTIVE)
-        archived_count = sum(1 for e in scoped_ents if e.status == EnterpriseStatus.ARCHIVED)
+        total_income = ds.total_income_minor
+        total_expense = ds.total_expense_minor
+        total_disbursed = ds.total_loan_disbursed_minor
+        total_repaid = ds.total_loan_repaid_minor
+        net_cash_flow = ds.net_cash_flow_minor
+        outstanding_loans = ds.outstanding_loan_minor
+        active_count = ds.active_enterprise_count
+        archived_count = ds.archived_enterprise_count
+        currency = ds.currency
+        can_fin = ds.can_read_financials
 
         self._empty.hide()
         self._kpi_container.show()
 
         # Populate KPI cards
         self._cards["active_enterprises"].set_value(
-            f"{active_count} / {len(scoped_ents)}",
+            f"{active_count} / {ds.scoped_enterprise_count}",
             hint=f"{archived_count} archived" if archived_count else "All active or inactive",
         )
         self._cards["total_income"].set_value(
             format_currency(total_income, currency) if can_fin else "Restricted",
-            hint=f"{income_tx_count} income entries",
+            hint=f"{ds.income_tx_count} income entries",
         )
         self._cards["total_expense"].set_value(
             format_currency(total_expense, currency) if can_fin else "Restricted",
-            hint=f"{expense_tx_count} expense entries",
+            hint=f"{ds.expense_tx_count} expense entries",
         )
         margin_hint = (
             f"Operating margin: {(net_cash_flow / total_income) * 100:.1f}%"
@@ -455,13 +389,13 @@ class DashboardPage(QWidget):
                 else "No loan disbursements"
             ),
         )
-        high_risk = risk_counts[RiskLevel.HIGH]
+        high_risk = ds.risk_high_count
         self._cards["high_risk"].set_tone("danger" if high_risk > 0 else "success")
         self._cards["high_risk"].set_value(
             str(high_risk),
             hint=(
-                f"Low: {risk_counts[RiskLevel.LOW]} · "
-                f"Med: {risk_counts[RiskLevel.MEDIUM]} · "
+                f"Low: {ds.risk_low_count} · "
+                f"Med: {ds.risk_medium_count} · "
                 f"High: {high_risk}"
             ),
         )
@@ -493,13 +427,12 @@ class DashboardPage(QWidget):
                 "to populate monthly charts and risk assessments.",
             )
 
-        # Populate Monthly Charts
-        months = sorted(set(monthly_inc.keys()) | set(monthly_exp.keys()))
-        if months:
-            labels = [_month_label(m) for m in months]
-            inc_vals = [monthly_inc[m] for m in months]
-            exp_vals = [monthly_exp[m] for m in months]
-            net_vals = [monthly_inc[m] - monthly_exp[m] for m in months]
+        # Populate Monthly Charts (bounded SQL buckets)
+        if ds.monthly_flows:
+            labels = [_month_label(b.period) for b in ds.monthly_flows]
+            inc_vals = [b.income_minor for b in ds.monthly_flows]
+            exp_vals = [b.expense_minor for b in ds.monthly_flows]
+            net_vals = [b.income_minor - b.expense_minor for b in ds.monthly_flows]
             self._inc_exp_chart.show()
             self._bar_empty_lbl.hide()
             self._inc_exp_chart.set_data(labels, inc_vals, exp_vals, currency=currency)
@@ -513,49 +446,46 @@ class DashboardPage(QWidget):
             self._trend_empty_lbl.show()
 
         self._risk_chart.set_counts(
-            low=risk_counts[RiskLevel.LOW],
-            medium=risk_counts[RiskLevel.MEDIUM],
-            high=risk_counts[RiskLevel.HIGH],
+            low=ds.risk_low_count,
+            medium=ds.risk_medium_count,
+            high=ds.risk_high_count,
         )
 
         # Populate Enterprise Performance Table
-        perf_rows.sort(key=lambda r: r[3], reverse=True)
-        self._perf_table.setRowCount(len(perf_rows))
+        self._perf_table.setRowCount(len(ds.performance_rows))
         p = self._palette
-        for idx, (name, inc, exp, net, risk_txt) in enumerate(perf_rows):
-            self._perf_table.setItem(idx, 0, QTableWidgetItem(name))
-            inc_item = QTableWidgetItem(format_currency(inc, currency))
+        for idx, row in enumerate(ds.performance_rows):
+            self._perf_table.setItem(idx, 0, QTableWidgetItem(row.enterprise_name))
+            inc_item = QTableWidgetItem(format_currency(row.income_minor, currency))
             inc_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             inc_item.setForeground(QColor(p.success.hex()))
             self._perf_table.setItem(idx, 1, inc_item)
 
-            exp_item = QTableWidgetItem(format_currency(exp, currency))
+            exp_item = QTableWidgetItem(format_currency(row.expense_minor, currency))
             exp_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             exp_item.setForeground(QColor(p.danger.hex()))
             self._perf_table.setItem(idx, 2, exp_item)
 
-            net_item = QTableWidgetItem(format_currency(net, currency))
+            net_item = QTableWidgetItem(format_currency(row.net_minor, currency))
             net_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            net_item.setForeground(QColor(p.success.hex() if net >= 0 else p.danger.hex()))
+            net_item.setForeground(QColor(p.success.hex() if row.net_minor >= 0 else p.danger.hex()))
             self._perf_table.setItem(idx, 3, net_item)
 
-            r_item = QTableWidgetItem(risk_txt)
-            if risk_txt.startswith("High"):
+            r_item = QTableWidgetItem(row.risk_label)
+            if row.risk_label.startswith("High"):
                 r_item.setForeground(QColor(p.risk_high.hex()))
-            elif risk_txt.startswith("Medium"):
+            elif row.risk_label.startswith("Medium"):
                 r_item.setForeground(QColor(p.risk_medium.hex()))
-            elif risk_txt.startswith("Low"):
+            elif row.risk_label.startswith("Low"):
                 r_item.setForeground(QColor(p.risk_low.hex()))
             self._perf_table.setItem(idx, 4, r_item)
 
-        # Populate Recent Transactions (top 8 by date desc)
-        recent_txs.sort(key=lambda t: (t.occurred_on, t.created_at), reverse=True)
-        shown = recent_txs[:8]
-        self._recent_table.setRowCount(len(shown))
-        for idx, tx in enumerate(shown):
+        # Populate Recent Transactions (bounded SQL query LIMIT 8)
+        self._recent_table.setRowCount(len(ds.recent_transactions))
+        for idx, tx in enumerate(ds.recent_transactions):
             self._recent_table.setItem(idx, 0, QTableWidgetItem(format_date_human(tx.occurred_on)))
             self._recent_table.setItem(
-                idx, 1, QTableWidgetItem(ent_names.get(tx.enterprise_id, tx.enterprise_id))
+                idx, 1, QTableWidgetItem(ds.enterprise_names.get(tx.enterprise_id, tx.enterprise_id))
             )
             self._recent_table.setItem(
                 idx, 2, QTableWidgetItem(humanize_label(tx.tx_type.value))

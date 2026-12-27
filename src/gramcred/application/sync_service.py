@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from gramcred.domain.value_objects import new_id, utc_now_iso
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 
 if TYPE_CHECKING:
     import sqlite3
@@ -266,16 +266,17 @@ class SyncService:
         return {"synced": synced_count, "conflicts": conflict_count, "failed": 0}
 
     def list_open_conflicts(self) -> list[SyncConflictRecord]:
-        rows = self._conn.execute(
-            """
-            SELECT id, event_id, entity_type, entity_id,
-                   local_payload_enc, remote_payload_enc,
-                   status, resolution, resolved_by, created_at, resolved_at
-            FROM sync_conflicts
-            WHERE status = 'open'
-            ORDER BY created_at DESC
-            """
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, event_id, entity_type, entity_id,
+                       local_payload_enc, remote_payload_enc,
+                       status, resolution, resolved_by, created_at, resolved_at
+                FROM sync_conflicts
+                WHERE status = 'open'
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
         return [
             SyncConflictRecord(
                 id=str(r["id"]),
@@ -326,18 +327,19 @@ class SyncService:
         return False
 
     def _list_pending(self, *, limit: int) -> list[SyncEventRecord]:
-        rows = self._conn.execute(
-            """
-            SELECT id, entity_type, entity_id, operation, version, device_id,
-                   payload_enc, payload_sha256, sync_state, attempts,
-                   last_error, next_retry_at, created_at, synced_at
-            FROM sync_events
-            WHERE sync_state IN ('pending', 'retry')
-            ORDER BY created_at ASC
-            LIMIT ?
-            """,
-            (max(1, min(int(limit), 500)),),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, entity_type, entity_id, operation, version, device_id,
+                       payload_enc, payload_sha256, sync_state, attempts,
+                       last_error, next_retry_at, created_at, synced_at
+                FROM sync_events
+                WHERE sync_state IN ('pending', 'retry')
+                ORDER BY created_at ASC
+                LIMIT ?
+                """,
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
         return [
             SyncEventRecord(
                 id=str(r["id"]),

@@ -10,9 +10,11 @@ from gramcred.domain.ports import Repository
 if TYPE_CHECKING:
     from gramcred.domain.entities.financial import (
         FinancialAccount,
+        FinancialSummary,
         ImportJob,
         ImportRowResult,
         Loan,
+        MonthlyFlowBucket,
         Transaction,
         TransactionType,
     )
@@ -64,6 +66,67 @@ class TransactionRepository(Repository, ABC):
         to_date: str | None = None,
         limit: int = 500,
         offset: int = 0,
+    ) -> list[Transaction]:
+        ...
+
+    @abstractmethod
+    def count_for_enterprise(
+        self,
+        enterprise_id: str,
+        *,
+        account_id: str | None = None,
+        tx_type: TransactionType | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        search: str = "",
+    ) -> int:
+        ...
+
+    @abstractmethod
+    def list_page_for_enterprise(
+        self,
+        enterprise_id: str,
+        *,
+        account_id: str | None = None,
+        tx_type: TransactionType | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        search: str = "",
+        sort: str = "newest",
+        limit: int = 250,
+        offset: int = 0,
+    ) -> list[Transaction]:
+        ...
+
+    @abstractmethod
+    def aggregate_summary(
+        self,
+        enterprise_id: str,
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> FinancialSummary:
+        ...
+
+    @abstractmethod
+    def aggregate_monthly_flows(
+        self,
+        enterprise_id: str,
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        max_months: int = 24,
+    ) -> list[MonthlyFlowBucket]:
+        ...
+
+    @abstractmethod
+    def list_recent_effective(
+        self,
+        enterprise_ids: list[str],
+        *,
+        from_date: str | None = None,
+        limit: int = 8,
     ) -> list[Transaction]:
         ...
 

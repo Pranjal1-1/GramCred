@@ -12,7 +12,7 @@ from gramcred.domain.entities.risk import (
     RiskLevel,
 )
 from gramcred.domain.ports.risk import RiskAssessmentRepository
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -76,18 +76,19 @@ class SqliteRiskAssessmentRepository(SqliteRepository, RiskAssessmentRepository)
 
     def list_for_enterprise(self, enterprise_id: str, *, limit: int = 50) -> list[RiskAssessment]:
         bounded_limit = max(1, min(int(limit), 200))
-        rows = self._conn.execute(
-            """
-            SELECT id, enterprise_id, dataset_id, score, level,
-                   engine_name, engine_version, factors_json,
-                   recommendations_json, metadata_json, created_by, created_at
-            FROM risk_assessments
-            WHERE enterprise_id = ?
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            """,
-            (enterprise_id, bounded_limit),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, enterprise_id, dataset_id, score, level,
+                       engine_name, engine_version, factors_json,
+                       recommendations_json, metadata_json, created_by, created_at
+                FROM risk_assessments
+                WHERE enterprise_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (enterprise_id, bounded_limit),
+            ).fetchall()
         return [self._row_to_assessment(r) for r in rows]
 
     @staticmethod

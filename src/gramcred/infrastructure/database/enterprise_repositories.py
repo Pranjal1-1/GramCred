@@ -18,7 +18,7 @@ from gramcred.domain.ports.enterprise import (
     DocumentRepository,
     EnterpriseRepository,
 )
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -87,29 +87,31 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
             self._insert_revision(revision)
 
     def get_by_id(self, enterprise_id: str) -> Enterprise | None:
-        row = self._conn.execute(
-            """
-            SELECT id, code, name, sector, village, district, state, country,
-                   owner_name, phone, notes, status, version,
-                   created_at, updated_at, archived_at
-            FROM enterprises
-            WHERE id = ?
-            """,
-            (enterprise_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, code, name, sector, village, district, state, country,
+                       owner_name, phone, notes, status, version,
+                       created_at, updated_at, archived_at
+                FROM enterprises
+                WHERE id = ?
+                """,
+                (enterprise_id,),
+            ).fetchone()
         return self._row_to_enterprise(row) if row is not None else None
 
     def get_by_code(self, code: str) -> Enterprise | None:
-        row = self._conn.execute(
-            """
-            SELECT id, code, name, sector, village, district, state, country,
-                   owner_name, phone, notes, status, version,
-                   created_at, updated_at, archived_at
-            FROM enterprises
-            WHERE code = ? COLLATE NOCASE
-            """,
-            (code,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, code, name, sector, village, district, state, country,
+                       owner_name, phone, notes, status, version,
+                       created_at, updated_at, archived_at
+                FROM enterprises
+                WHERE code = ? COLLATE NOCASE
+                """,
+                (code,),
+            ).fetchone()
         return self._row_to_enterprise(row) if row is not None else None
 
     def update(self, enterprise: Enterprise, revision: EnterpriseRevision) -> None:
@@ -158,18 +160,19 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
             status=status,
             sector=sector,
         )
-        rows = self._conn.execute(
-            f"""
-            SELECT id, code, name, sector, village, district, state, country,
-                   owner_name, phone, notes, status, version,
-                   created_at, updated_at, archived_at
-            FROM enterprises
-            {where_sql}
-            ORDER BY name COLLATE NOCASE ASC, id ASC
-            LIMIT ? OFFSET ?
-            """,
-            (*params, bounded_limit, bounded_offset),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                f"""
+                SELECT id, code, name, sector, village, district, state, country,
+                       owner_name, phone, notes, status, version,
+                       created_at, updated_at, archived_at
+                FROM enterprises
+                {where_sql}
+                ORDER BY name COLLATE NOCASE ASC, id ASC
+                LIMIT ? OFFSET ?
+                """,
+                (*params, bounded_limit, bounded_offset),
+            ).fetchall()
         return [self._row_to_enterprise(row) for row in rows]
 
     def count_enterprises(
@@ -184,10 +187,11 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
             status=status,
             sector=sector,
         )
-        row = self._conn.execute(
-            f"SELECT COUNT(*) FROM enterprises {where_sql}",
-            tuple(params),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                f"SELECT COUNT(*) FROM enterprises {where_sql}",
+                tuple(params),
+            ).fetchone()
         return int(row[0]) if row is not None else 0
 
     def list_revisions(
@@ -197,17 +201,18 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
         limit: int = 100,
     ) -> list[EnterpriseRevision]:
         bounded_limit = max(1, min(int(limit), 500))
-        rows = self._conn.execute(
-            """
-            SELECT id, enterprise_id, version, change_type, changed_by,
-                   summary, snapshot_json, created_at
-            FROM enterprise_revisions
-            WHERE enterprise_id = ?
-            ORDER BY version DESC
-            LIMIT ?
-            """,
-            (enterprise_id, bounded_limit),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, enterprise_id, version, change_type, changed_by,
+                       summary, snapshot_json, created_at
+                FROM enterprise_revisions
+                WHERE enterprise_id = ?
+                ORDER BY version DESC
+                LIMIT ?
+                """,
+                (enterprise_id, bounded_limit),
+            ).fetchall()
         return [
             EnterpriseRevision(
                 id=str(row["id"]),
@@ -305,15 +310,16 @@ class SqliteAssignmentRepository(SqliteRepository, AssignmentRepository):
         enterprise_id: str,
         user_id: str,
     ) -> OfficerAssignment | None:
-        row = self._conn.execute(
-            """
-            SELECT id, enterprise_id, user_id, role_label,
-                   assigned_by, assigned_at, unassigned_at
-            FROM officer_assignments
-            WHERE enterprise_id = ? AND user_id = ? AND unassigned_at IS NULL
-            """,
-            (enterprise_id, user_id),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, enterprise_id, user_id, role_label,
+                       assigned_by, assigned_at, unassigned_at
+                FROM officer_assignments
+                WHERE enterprise_id = ? AND user_id = ? AND unassigned_at IS NULL
+                """,
+                (enterprise_id, user_id),
+            ).fetchone()
         return self._row_to_assignment(row) if row is not None else None
 
     def list_assignments(
@@ -322,28 +328,29 @@ class SqliteAssignmentRepository(SqliteRepository, AssignmentRepository):
         *,
         include_inactive: bool = False,
     ) -> list[OfficerAssignment]:
-        if include_inactive:
-            rows = self._conn.execute(
-                """
-                SELECT id, enterprise_id, user_id, role_label,
-                       assigned_by, assigned_at, unassigned_at
-                FROM officer_assignments
-                WHERE enterprise_id = ?
-                ORDER BY assigned_at DESC, id DESC
-                """,
-                (enterprise_id,),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT id, enterprise_id, user_id, role_label,
-                       assigned_by, assigned_at, unassigned_at
-                FROM officer_assignments
-                WHERE enterprise_id = ? AND unassigned_at IS NULL
-                ORDER BY assigned_at DESC, id DESC
-                """,
-                (enterprise_id,),
-            ).fetchall()
+        with connection_read(self._conn):
+            if include_inactive:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, enterprise_id, user_id, role_label,
+                           assigned_by, assigned_at, unassigned_at
+                    FROM officer_assignments
+                    WHERE enterprise_id = ?
+                    ORDER BY assigned_at DESC, id DESC
+                    """,
+                    (enterprise_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, enterprise_id, user_id, role_label,
+                           assigned_by, assigned_at, unassigned_at
+                    FROM officer_assignments
+                    WHERE enterprise_id = ? AND unassigned_at IS NULL
+                    ORDER BY assigned_at DESC, id DESC
+                    """,
+                    (enterprise_id,),
+                ).fetchall()
         return [self._row_to_assignment(row) for row in rows]
 
     @staticmethod
@@ -387,15 +394,16 @@ class SqliteDocumentRepository(SqliteRepository, DocumentRepository):
             )
 
     def get_by_id(self, document_id: str) -> DocumentRecord | None:
-        row = self._conn.execute(
-            """
-            SELECT id, enterprise_id, filename, mime_type, size_bytes,
-                   sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
-            FROM documents
-            WHERE id = ?
-            """,
-            (document_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, enterprise_id, filename, mime_type, size_bytes,
+                       sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
+                FROM documents
+                WHERE id = ?
+                """,
+                (document_id,),
+            ).fetchone()
         return self._row_to_document(row) if row is not None else None
 
     def list_for_enterprise(
@@ -404,28 +412,29 @@ class SqliteDocumentRepository(SqliteRepository, DocumentRepository):
         *,
         include_archived: bool = False,
     ) -> list[DocumentRecord]:
-        if include_archived:
-            rows = self._conn.execute(
-                """
-                SELECT id, enterprise_id, filename, mime_type, size_bytes,
-                       sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
-                FROM documents
-                WHERE enterprise_id = ?
-                ORDER BY created_at DESC, id DESC
-                """,
-                (enterprise_id,),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT id, enterprise_id, filename, mime_type, size_bytes,
-                       sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
-                FROM documents
-                WHERE enterprise_id = ? AND archived_at IS NULL
-                ORDER BY created_at DESC, id DESC
-                """,
-                (enterprise_id,),
-            ).fetchall()
+        with connection_read(self._conn):
+            if include_archived:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, enterprise_id, filename, mime_type, size_bytes,
+                           sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
+                    FROM documents
+                    WHERE enterprise_id = ?
+                    ORDER BY created_at DESC, id DESC
+                    """,
+                    (enterprise_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, enterprise_id, filename, mime_type, size_bytes,
+                           sha256, storage_key, encrypted, uploaded_by, created_at, archived_at
+                    FROM documents
+                    WHERE enterprise_id = ? AND archived_at IS NULL
+                    ORDER BY created_at DESC, id DESC
+                    """,
+                    (enterprise_id,),
+                ).fetchall()
         return [self._row_to_document(row) for row in rows]
 
     def archive(self, document_id: str, archived_at: str) -> bool:

@@ -29,8 +29,10 @@ from gramcred.domain.entities.financial import (
     Loan,
     LoanNotFoundError,
     LoanStatus,
+    MonthlyFlowBucket,
     Transaction,
     TransactionNotFoundError,
+    TransactionPage,
     TransactionType,
     parse_amount_minor,
 )
@@ -171,6 +173,96 @@ class FinancialService:
         """List ledger transactions for an enterprise with RBAC enforcement."""
         self._require_permission(actor, Permission.FINANCIAL_READ)
         return self._tx_repo.list_for_enterprise(enterprise_id, limit=limit)
+
+    def list_transactions_page(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_id: str,
+        *,
+        page: int = 1,
+        page_size: int = 250,
+        account_id: str | None = None,
+        tx_type: TransactionType | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        search: str = "",
+        sort: str = "newest",
+    ) -> TransactionPage:
+        """Return one deterministically sorted SQL-paginated slice of ledger entries."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        bounded_size = max(1, min(int(page_size), 500))
+        total = self._tx_repo.count_for_enterprise(
+            enterprise_id,
+            account_id=account_id,
+            tx_type=tx_type,
+            from_date=from_date,
+            to_date=to_date,
+            search=search,
+        )
+        total_pages = 1 if total <= 0 else (total + bounded_size - 1) // bounded_size
+        bounded_page = max(1, min(int(page), total_pages))
+        offset = (bounded_page - 1) * bounded_size
+        rows = self._tx_repo.list_page_for_enterprise(
+            enterprise_id,
+            account_id=account_id,
+            tx_type=tx_type,
+            from_date=from_date,
+            to_date=to_date,
+            search=search,
+            sort=sort,
+            limit=bounded_size,
+            offset=offset,
+        )
+        is_filtered = bool(
+            account_id is not None
+            or tx_type is not None
+            or from_date is not None
+            or to_date is not None
+            or search.strip()
+        )
+        return TransactionPage(
+            enterprise_id=enterprise_id,
+            items=tuple(rows),
+            total_count=total,
+            page=bounded_page,
+            page_size=bounded_size,
+            is_filtered=is_filtered,
+            sort_key=sort,
+        )
+
+    def get_monthly_flows(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_id: str,
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        max_months: int = 24,
+    ) -> list[MonthlyFlowBucket]:
+        """Return bounded monthly integer minor-unit income/expense buckets."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.aggregate_monthly_flows(
+            enterprise_id,
+            currency=currency,
+            from_date=from_date,
+            max_months=max_months,
+        )
+
+    def list_recent_effective(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_ids: list[str],
+        *,
+        from_date: str | None = None,
+        limit: int = 8,
+    ) -> list[Transaction]:
+        """Return bounded recent effective transactions across scoped enterprises."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.list_recent_effective(
+            enterprise_ids,
+            from_date=from_date,
+            limit=limit,
+        )
 
     def record_transaction(
         self,
@@ -446,42 +538,16 @@ class FinancialService:
         enterprise_id: str,
         *,
         currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
     ) -> FinancialSummary:
-        """Compute exact financial summary excluding reversed original entries."""
+        """Compute exact SQL-aggregated summary excluding reversed original entries."""
         self._require_permission(actor, Permission.FINANCIAL_READ)
-        txs = self._tx_repo.list_for_enterprise(enterprise_id, limit=5000)
-        reversed_ids = {t.reversal_of_id for t in txs if t.reversal_of_id is not None}
-        effective = [
-            t
-            for t in txs
-            if t.currency == currency
-            and t.tx_type != TransactionType.REVERSAL
-            and t.id not in reversed_ids
-        ]
-
-        income = sum(t.amount_minor for t in effective if t.tx_type == TransactionType.INCOME)
-        expense = sum(t.amount_minor for t in effective if t.tx_type == TransactionType.EXPENSE)
-        receivable = sum(
-            t.amount_minor for t in effective if t.tx_type == TransactionType.RECEIVABLE
-        )
-        payable = sum(t.amount_minor for t in effective if t.tx_type == TransactionType.PAYABLE)
-        disbursed = sum(
-            t.amount_minor for t in effective if t.tx_type == TransactionType.LOAN_DISBURSEMENT
-        )
-        repaid = sum(t.amount_minor for t in effective if t.tx_type == TransactionType.REPAYMENT)
-
-        return FinancialSummary(
-            enterprise_id=enterprise_id,
+        return self._tx_repo.aggregate_summary(
+            enterprise_id,
             currency=currency,
-            total_income_minor=income,
-            total_expense_minor=expense,
-            net_cash_flow_minor=income - expense,
-            total_receivable_minor=receivable,
-            total_payable_minor=payable,
-            total_loan_disbursed_minor=disbursed,
-            total_repayment_minor=repaid,
-            outstanding_loan_minor=max(0, disbursed - repaid),
-            transaction_count=len(effective),
+            from_date=from_date,
+            to_date=to_date,
         )
 
     def preview_csv_import(

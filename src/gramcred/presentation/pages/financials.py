@@ -44,13 +44,14 @@ from gramcred.domain.entities.financial import (
 from gramcred.domain.entities.identity import AuthorizationError
 from gramcred.infrastructure.database.encrypted_vault import VaultPersistenceError
 from gramcred.infrastructure.database.engine import batch_commit_hooks
-from gramcred.presentation.design_system.components.empty_state import EmptyState
+from gramcred.presentation.design_system.components.data_table import ColumnDef, DataTable
 from gramcred.presentation.design_system.components.page_header import PageHeader
 from gramcred.presentation.design_system.components.widgets import (
     Banner,
     KpiCard,
     StatusBadge,
 )
+from gramcred.presentation.design_system.event_bus import AppEventBus, TransactionRecorded
 from gramcred.presentation.design_system.formatters import (
     format_currency,
     format_date_human,
@@ -383,16 +384,23 @@ class _CsvImportDialog(QDialog):
 
 
 class FinancialsPage(QWidget):
-    """Enterprise financial summary KPIs, filterable ledger, entry dialog, and CSV import."""
+    """Enterprise financial summary KPIs, SQL-paginated DataTable ledger, and CSV import."""
+
+    _PAGE_SIZE = 250
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._services: AppServices | None = None
         self._actor: AuthenticatedContext | None = None
-        self._all_txs: list[Transaction] = []
+        self._event_bus: AppEventBus | None = None
+        self._current_page = 1
         self._palette: ColorPalette = LIGHT_PALETTE
         self._setup_ui()
         self.apply_theme(self._palette)
+
+    def set_event_bus(self, event_bus: AppEventBus | None) -> None:
+        """Attach optional AppEventBus to publish mutation invalidation events."""
+        self._event_bus = event_bus
 
     def bind(self, services: AppServices, actor: AuthenticatedContext) -> None:
         self._services = services
@@ -401,11 +409,9 @@ class FinancialsPage(QWidget):
 
     def apply_theme(self, palette: ColorPalette) -> None:
         self._palette = palette
-        self._empty.apply_theme(palette)
+        self._table.apply_theme(palette)
         for card in self._kpi_cards.values():
             card.apply_theme(palette)
-        if self._all_txs:
-            self._apply_table_filters()
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -480,6 +486,7 @@ class FinancialsPage(QWidget):
         self._sort_combo.addItem("Newest First", "newest")
         self._sort_combo.addItem("Oldest First", "oldest")
         self._sort_combo.addItem("Highest Amount", "amount_desc")
+        self._sort_combo.addItem("Lowest Amount", "amount_asc")
         self._sort_combo.currentIndexChanged.connect(self._apply_table_filters)
         filter_row.addWidget(self._sort_combo)
         layout.addWidget(filter_card)
@@ -495,28 +502,53 @@ class FinancialsPage(QWidget):
         meta_row.addWidget(self._count_label)
         layout.addLayout(meta_row)
 
-        self._empty = EmptyState(
-            icon_char="financials",
-            title="No financial records yet",
-            message="Select an enterprise and record transactions or import a validated CSV to build the immutable ledger.",
-        )
-        layout.addWidget(self._empty, 1)
+        def _type_fg(tx: Transaction, pal: ColorPalette) -> str | None:
+            if tx.tx_type in {TransactionType.INCOME, TransactionType.LOAN_DISBURSEMENT}:
+                return pal.success.hex()
+            if tx.tx_type in {TransactionType.EXPENSE, TransactionType.REPAYMENT}:
+                return pal.danger.hex()
+            return None
 
-        self._table = QTableWidget(0, 6)
-        self._table.setHorizontalHeaderLabels(
-            ["Date", "Type", "Category", "Description", "Reference", "Amount"]
+        ledger_columns: list[ColumnDef[Transaction]] = [
+            ColumnDef(
+                key="date",
+                header="Date",
+                display=lambda tx: format_date_human(tx.occurred_on),
+                sort_value=lambda tx: (tx.occurred_on, tx.created_at, tx.id),
+            ),
+            ColumnDef(
+                key="type",
+                header="Type",
+                display=lambda tx: humanize_label(tx.tx_type.value),
+                foreground=_type_fg,
+            ),
+            ColumnDef(key="category", header="Category", display=lambda tx: tx.category or "-"),
+            ColumnDef(
+                key="description",
+                header="Description",
+                display=lambda tx: tx.description or "-",
+                stretch=True,
+            ),
+            ColumnDef(key="reference", header="Reference", display=lambda tx: tx.reference or "-"),
+            ColumnDef(
+                key="amount",
+                header="Amount",
+                display=lambda tx: format_currency(tx.amount_minor, tx.currency),
+                sort_value=lambda tx: tx.amount_minor,
+                alignment=Qt.AlignmentFlag.AlignRight,
+                foreground=_type_fg,
+                tabular_numerals=True,
+            ),
+        ]
+        self._table: DataTable[Transaction] = DataTable(
+            ledger_columns,
+            empty_icon="financials",
+            empty_title="No financial records yet",
+            empty_message="Select an enterprise and record transactions or import a validated CSV to build the immutable ledger.",
+            paginated=True,
+            accessible_name="Financial ledger table",
         )
-        self._table.verticalHeader().setVisible(False)
-        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setAlternatingRowColors(True)
-        th = self._table.horizontalHeader()
-        th.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        th.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        th.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        th.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        th.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        th.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self._table.page_requested.connect(self._on_page_requested)
         layout.addWidget(self._table, 1)
 
     def refresh(self) -> None:
@@ -536,21 +568,19 @@ class FinancialsPage(QWidget):
         self._enterprise_combo.blockSignals(False)
         self._reload_ledger()
 
-    def _reload_ledger(self) -> None:
+    def _reload_ledger(self, *, reset_page: bool = True) -> None:
+        if reset_page:
+            self._current_page = 1
         if self._services is None or self._actor is None:
-            self._all_txs = []
-            self._table.hide()
-            self._empty.show()
+            self._table.set_rows([], total_count=0, page=1, page_size=self._PAGE_SIZE)
             return
         ent_id = self._enterprise_combo.currentData()
         if not isinstance(ent_id, str):
-            self._all_txs = []
             self._summary_label.setText("")
             self._count_label.setText("")
             for card in self._kpi_cards.values():
                 card.set_value("-")
-            self._table.hide()
-            self._empty.show()
+            self._table.set_rows([], total_count=0, page=1, page_size=self._PAGE_SIZE)
             return
 
         summary = self._services.financials.get_summary(self._actor, ent_id)
@@ -566,69 +596,58 @@ class FinancialsPage(QWidget):
             f"Expense: {curr} {minor_to_decimal(summary.total_expense_minor):,.2f}  |  "
             f"Net: {curr} {minor_to_decimal(summary.net_cash_flow_minor):,.2f}"
         )
+        self._load_current_page()
 
-        self._all_txs = self._services.financials.list_transactions(self._actor, ent_id, limit=500)
-        self._apply_table_filters()
+    def _on_page_requested(self, page_number: int) -> None:
+        self._current_page = max(1, int(page_number))
+        self._load_current_page()
 
     def _apply_table_filters(self) -> None:
-        query = self._search_edit.text().strip().lower()
-        type_filter = str(self._type_filter.currentData() or "")
-        sort_key = str(self._sort_combo.currentData() or "newest")
+        self._current_page = 1
+        self._load_current_page()
 
-        filtered = [
-            tx
-            for tx in self._all_txs
-            if (not type_filter or tx.tx_type.value == type_filter)
-            and (
-                not query
-                or query in tx.category.lower()
-                or query in tx.description.lower()
-                or query in tx.reference.lower()
-            )
-        ]
-
-        if sort_key == "oldest":
-            filtered.sort(key=lambda t: (t.occurred_on, t.created_at))
-        elif sort_key == "amount_desc":
-            filtered.sort(key=lambda t: abs(t.amount_minor), reverse=True)
-        else:
-            filtered.sort(key=lambda t: (t.occurred_on, t.created_at), reverse=True)
-
-        self._count_label.setText(
-            f"Showing {len(filtered)} of {len(self._all_txs)} ledger entries"
-            if self._all_txs
-            else ""
-        )
-
-        if not filtered:
-            self._table.setRowCount(0)
-            self._table.hide()
-            self._empty.show()
+    def _load_current_page(self) -> None:
+        if self._services is None or self._actor is None:
+            return
+        ent_id = self._enterprise_combo.currentData()
+        if not isinstance(ent_id, str):
             return
 
-        self._empty.hide()
-        self._table.show()
-        self._table.setRowCount(len(filtered))
-        p = self._palette
-        for idx, tx in enumerate(filtered):
-            self._table.setItem(idx, 0, QTableWidgetItem(format_date_human(tx.occurred_on)))
-            t_item = QTableWidgetItem(humanize_label(tx.tx_type.value))
-            if tx.tx_type in {TransactionType.INCOME, TransactionType.LOAN_DISBURSEMENT}:
-                t_item.setForeground(QColor(p.success.hex()))
-            elif tx.tx_type in {TransactionType.EXPENSE, TransactionType.REPAYMENT}:
-                t_item.setForeground(QColor(p.danger.hex()))
-            self._table.setItem(idx, 1, t_item)
-            self._table.setItem(idx, 2, QTableWidgetItem(tx.category or "-"))
-            self._table.setItem(idx, 3, QTableWidgetItem(tx.description or "-"))
-            self._table.setItem(idx, 4, QTableWidgetItem(tx.reference or "-"))
+        query = self._search_edit.text().strip()
+        type_raw = str(self._type_filter.currentData() or "")
+        tx_type = TransactionType(type_raw) if type_raw else None
+        sort_key = str(self._sort_combo.currentData() or "newest")
 
-            amt_item = QTableWidgetItem(format_currency(tx.amount_minor, tx.currency))
-            amt_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            if tx.tx_type in {TransactionType.INCOME, TransactionType.LOAN_DISBURSEMENT}:
-                amt_item.setForeground(QColor(p.success.hex()))
-            elif tx.tx_type in {TransactionType.EXPENSE, TransactionType.REPAYMENT}:
-                amt_item.setForeground(QColor(p.danger.hex()))
-            self._table.setItem(idx, 5, amt_item)
+        try:
+            page_result = self._services.financials.list_transactions_page(
+                self._actor,
+                ent_id,
+                page=self._current_page,
+                page_size=self._PAGE_SIZE,
+                search=query,
+                tx_type=tx_type,
+                sort=sort_key,
+            )
+        except (ValueError, FinancialError, AuthorizationError) as exc:
+            self._table.set_error(f"Could not load ledger entries: {exc}")
+            return
+
+        self._current_page = page_result.page
+        self._table.set_rows(
+            page_result.items,
+            total_count=page_result.total_count,
+            page=page_result.page,
+            page_size=page_result.page_size,
+            is_filtered=page_result.is_filtered,
+        )
+        if page_result.total_count > 0:
+            suffix = " (filtered)" if page_result.is_filtered else ""
+            self._count_label.setText(
+                f"Showing {page_result.start_index}-{page_result.end_index} "
+                f"of {page_result.total_count} ledger entries{suffix}"
+            )
+        else:
+            self._count_label.setText("0 ledger entries" if page_result.is_filtered else "")
 
     def _open_tx_dialog(self) -> None:
         if self._services is None or self._actor is None:
@@ -651,6 +670,8 @@ class FinancialsPage(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.saved_transaction is not None:
             saved = dlg.saved_transaction
             self._reload_ledger()
+            if self._event_bus is not None:
+                self._event_bus.publish(TransactionRecorded(ent_id, saved.id))
             QMessageBox.information(
                 self,
                 "Transaction Saved",
@@ -685,3 +706,5 @@ class FinancialsPage(QWidget):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._reload_ledger()
+            if self._event_bus is not None:
+                self._event_bus.publish(TransactionRecorded(ent_id, "csv-import"))

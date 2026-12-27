@@ -12,7 +12,7 @@ from gramcred.domain.entities.forecasting import (
 )
 from gramcred.domain.ports.forecasting import ForecastRepository
 from gramcred.domain.value_objects import new_id
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -80,48 +80,51 @@ class SqliteForecastRepository(SqliteRepository, ForecastRepository):
                 )
 
     def get_run(self, run_id: str) -> ForecastRun | None:
-        row = self._conn.execute(
-            """
-            SELECT id, enterprise_id, dataset_id, dataset_sha256,
-                   model_name, model_version, horizon_months,
-                   data_quality_note, metrics_json, metadata_json,
-                   created_by, created_at
-            FROM forecast_runs
-            WHERE id = ?
-            """,
-            (run_id,),
-        ).fetchone()
-        return self._build_run(row) if row is not None else None
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, enterprise_id, dataset_id, dataset_sha256,
+                       model_name, model_version, horizon_months,
+                       data_quality_note, metrics_json, metadata_json,
+                       created_by, created_at
+                FROM forecast_runs
+                WHERE id = ?
+                """,
+                (run_id,),
+            ).fetchone()
+            return self._build_run(row) if row is not None else None
 
     def list_runs(self, enterprise_id: str, *, limit: int = 50) -> list[ForecastRun]:
         bounded_limit = max(1, min(int(limit), 200))
-        rows = self._conn.execute(
-            """
-            SELECT id, enterprise_id, dataset_id, dataset_sha256,
-                   model_name, model_version, horizon_months,
-                   data_quality_note, metrics_json, metadata_json,
-                   created_by, created_at
-            FROM forecast_runs
-            WHERE enterprise_id = ?
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            """,
-            (enterprise_id, bounded_limit),
-        ).fetchall()
-        return [self._build_run(r) for r in rows]
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, enterprise_id, dataset_id, dataset_sha256,
+                       model_name, model_version, horizon_months,
+                       data_quality_note, metrics_json, metadata_json,
+                       created_by, created_at
+                FROM forecast_runs
+                WHERE enterprise_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (enterprise_id, bounded_limit),
+            ).fetchall()
+            return [self._build_run(r) for r in rows]
 
     def _build_run(self, row: sqlite3.Row) -> ForecastRun:
         run_id = str(row["id"])
-        pt_rows = self._conn.execute(
-            """
-            SELECT period, horizon_step, point_estimate_minor,
-                   lower_bound_minor, upper_bound_minor
-            FROM forecasts
-            WHERE run_id = ?
-            ORDER BY horizon_step ASC
-            """,
-            (run_id,),
-        ).fetchall()
+        with connection_read(self._conn):
+            pt_rows = self._conn.execute(
+                """
+                SELECT period, horizon_step, point_estimate_minor,
+                       lower_bound_minor, upper_bound_minor
+                FROM forecasts
+                WHERE run_id = ?
+                ORDER BY horizon_step ASC
+                """,
+                (run_id,),
+            ).fetchall()
         points = tuple(
             ForecastPoint(
                 period=str(p["period"]),

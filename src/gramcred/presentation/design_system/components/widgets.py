@@ -62,6 +62,12 @@ class StatusBadge(QLabel):
         self.style().unpolish(self)
         self.style().polish(self)
 
+    def apply_theme(self, palette: ColorPalette) -> None:
+        """Re-polish badge against active QSS palette (conforms to Themeable)."""
+        del palette
+        self.style().unpolish(self)
+        self.style().polish(self)
+
 
 class SectionCard(QFrame):
     """Structured content card with optional title, subtitle, and header action."""

@@ -208,6 +208,8 @@ class _CsvImportDialog(QDialog):
         enterprise_id: str,
         account_id: str,
         parent: QWidget | None = None,
+        *,
+        palette: ColorPalette | None = None,
     ) -> None:
         super().__init__(parent)
         self._services = services
@@ -215,6 +217,8 @@ class _CsvImportDialog(QDialog):
         self._enterprise_id = enterprise_id
         self._account_id = account_id
         self._source_name = "manual.csv"
+        self._palette: ColorPalette = palette or LIGHT_PALETTE
+        self._row_statuses: list[str] = []
         self.setWindowTitle("Import CSV Transactions")
         self.setMinimumSize(720, 520)
 
@@ -226,13 +230,12 @@ class _CsvImportDialog(QDialog):
         title.setObjectName("PageTitle")
         layout.addWidget(title)
 
-        layout.addWidget(
-            Banner(
-                "Required columns: date (YYYY-MM-DD), type (income/expense/transfer/...), amount. "
-                "Optional: category, description, reference. Only valid, non-duplicate rows are imported.",
-                tone="info",
-            )
+        self._info_banner = Banner(
+            "Required columns: date (YYYY-MM-DD), type (income/expense/transfer/...), amount. "
+            "Optional: category, description, reference. Only valid, non-duplicate rows are imported.",
+            tone="info",
         )
+        layout.addWidget(self._info_banner)
 
         top = QHBoxLayout()
         load_btn = QPushButton("Load CSV File")
@@ -326,23 +329,37 @@ class _CsvImportDialog(QDialog):
             f"Duplicate: {preview.duplicate_count} | Invalid: {preview.invalid_count}"
         )
 
+        self._row_statuses = []
         self._preview_table.setRowCount(len(preview.rows))
         for idx, row in enumerate(preview.rows):
+            self._row_statuses.append(row.status)
             self._preview_table.setItem(idx, 0, QTableWidgetItem(str(row.row_number)))
             self._preview_table.setItem(idx, 1, QTableWidgetItem(row.occurred_on or "-"))
             self._preview_table.setItem(
                 idx, 2, QTableWidgetItem(humanize_label(row.tx_type) if row.tx_type else "-")
             )
             st = QTableWidgetItem(row.status.title())
-            if row.status == "valid":
-                st.setForeground(QColor(LIGHT_PALETTE.success.hex()))
-            elif row.status == "duplicate":
-                st.setForeground(QColor(LIGHT_PALETTE.warning.hex()))
-            else:
-                st.setForeground(QColor(LIGHT_PALETTE.danger.hex()))
+            st.setForeground(QColor(self._status_color_hex(row.status)))
             self._preview_table.setItem(idx, 3, st)
             self._preview_table.setItem(idx, 4, QTableWidgetItem(format_currency(row.amount_minor)))
             self._preview_table.setItem(idx, 5, QTableWidgetItem(row.error or "Ready to import"))
+
+    def _status_color_hex(self, status: str) -> str:
+        if status == "valid":
+            return self._palette.success.hex()
+        if status == "duplicate":
+            return self._palette.warning.hex()
+        return self._palette.danger.hex()
+
+    def apply_theme(self, palette: ColorPalette) -> None:
+        self._palette = palette
+        self._info_banner.apply_theme(palette)
+        for badge in (self._total_badge, self._valid_badge, self._dup_badge, self._invalid_badge):
+            badge.apply_theme(palette)
+        for idx, status in enumerate(self._row_statuses):
+            item = self._preview_table.item(idx, 3)
+            if item is not None:
+                item.setForeground(QColor(self._status_color_hex(status)))
 
     def _commit(self) -> None:
         try:
@@ -658,6 +675,13 @@ class FinancialsPage(QWidget):
             account_id = acct.id
         else:
             account_id = accounts[0].id
-        dlg = _CsvImportDialog(self._services, self._actor, ent_id, account_id, parent=self)
+        dlg = _CsvImportDialog(
+            self._services,
+            self._actor,
+            ent_id,
+            account_id,
+            parent=self,
+            palette=self._palette,
+        )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._reload_ledger()

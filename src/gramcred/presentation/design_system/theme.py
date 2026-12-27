@@ -9,9 +9,11 @@ button variants) so both themes achieve equal contrast and polish.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Protocol, runtime_checkable
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from gramcred.presentation.design_system.tokens import (
     CONTROLS,
@@ -23,6 +25,118 @@ from gramcred.presentation.design_system.tokens import (
     TYPOGRAPHY,
     ColorPalette,
 )
+
+
+@runtime_checkable
+class Themeable(Protocol):
+    """Protocol implemented by pages, components, and dialogs supporting live retheming."""
+
+    def apply_theme(self, palette: ColorPalette) -> None: ...
+
+
+class GramCredStyle(QProxyStyle):
+    """Minimal native QProxyStyle providing crisp high-DPI vector checkbox checkmarks.
+
+    Renders ``PE_IndicatorCheckBox`` directly with ``QPainter`` so Light, Dark,
+    hover, focus, indeterminate, and disabled states remain sharp at 100%-200% DPI
+    and work identically in frozen PyInstaller builds (zero external SVG files).
+    """
+
+    def __init__(self, palette: ColorPalette = LIGHT_PALETTE) -> None:
+        super().__init__()
+        self._palette: ColorPalette = palette
+
+    @property
+    def palette_tokens(self) -> ColorPalette:
+        return self._palette
+
+    def set_palette_tokens(self, palette: ColorPalette) -> None:
+        self._palette = palette
+
+    def drawPrimitive(  # noqa: N802
+        self,
+        element: QStyle.PrimitiveElement,
+        option: QStyleOption,
+        painter: QPainter,
+        widget: QWidget | None = None,
+    ) -> None:
+        if element != QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            super().drawPrimitive(element, option, painter, widget)
+            return
+
+        p = self._palette
+        state = option.state
+        enabled = bool(state & QStyle.StateFlag.State_Enabled)
+        checked = bool(state & QStyle.StateFlag.State_On)
+        indeterminate = bool(state & QStyle.StateFlag.State_NoChange)
+        hovered = bool(state & QStyle.StateFlag.State_MouseOver) and enabled
+        focused = bool(state & QStyle.StateFlag.State_HasFocus) and enabled
+
+        rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
+        side = min(rect.width(), rect.height(), 16.0) - (2.0 if focused else 0.0)
+        box = QRectF(
+            rect.center().x() - side / 2.0,
+            rect.center().y() - side / 2.0,
+            side,
+            side,
+        )
+
+        if not enabled:
+            fill = QColor(p.border.hex()) if (checked or indeterminate) else QColor(p.surface_sunken.hex())
+            border = QColor(p.border_subtle.hex())
+            mark_color = QColor(p.text_disabled.hex())
+        elif checked or indeterminate:
+            fill = QColor(p.primary_hover.hex()) if hovered else QColor(p.primary.hex())
+            border = QColor(p.border_focus.hex()) if focused else fill
+            mark_color = QColor(p.text_on_primary.hex())
+        else:
+            fill = QColor(p.surface_hover.hex()) if hovered else QColor(p.surface.hex())
+            border = QColor(p.primary.hex()) if (hovered or focused) else QColor(p.border_control.hex())
+            mark_color = QColor(p.text_on_primary.hex())
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        if focused:
+            fc = p.border_focus
+            ring_pen = QPen(QColor(fc.r, fc.g, fc.b, 95), 1.5)
+            painter.setPen(ring_pen)
+            painter.setBrush(QColor(0, 0, 0, 0))
+            painter.drawRoundedRect(box.adjusted(-1.0, -1.0, 1.0, 1.0), 4.5, 4.5)
+
+        pen_width = 1.5 if focused else 1.0
+        painter.setPen(QPen(border, pen_width))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, 4.0, 4.0)
+
+        if checked:
+            check_pen = QPen(mark_color, 2.0)
+            check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            w = box.width()
+            h = box.height()
+            poly = QPolygonF([
+                QPointF(box.left() + w * 0.22, box.top() + h * 0.52),
+                QPointF(box.left() + w * 0.43, box.top() + h * 0.72),
+                QPointF(box.left() + w * 0.78, box.top() + h * 0.30),
+            ])
+            painter.setPen(check_pen)
+            painter.drawPolyline(poly)
+        elif indeterminate:
+            dash_pen = QPen(mark_color, 2.0)
+            dash_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            w = box.width()
+            cy = box.center().y()
+            painter.setPen(dash_pen)
+            painter.drawLine(
+                QPointF(box.left() + w * 0.24, cy),
+                QPointF(box.right() - w * 0.24, cy),
+            )
+
+        painter.restore()
+
+
+_INSTALLED_STYLE: GramCredStyle | None = None
 
 
 class ThemeMode(Enum):
@@ -42,6 +156,7 @@ class ThemeEngine(QObject):
         super().__init__(parent)
         self._mode = mode
         self._palette = self._resolve_palette()
+        self._style: GramCredStyle | None = None
 
     @property
     def mode(self) -> ThemeMode:
@@ -90,10 +205,22 @@ class ThemeEngine(QObject):
         except Exception:
             return LIGHT_PALETTE
 
+    @property
+    def active_style(self) -> GramCredStyle | None:
+        """Return the installed GramCredStyle proxy instance, if applied."""
+        return self._style
+
     def _apply(self, app: QApplication | None = None) -> None:
         target = app if app is not None else QApplication.instance()
         if not isinstance(target, QApplication):
             return
+        global _INSTALLED_STYLE
+        if _INSTALLED_STYLE is None:
+            _INSTALLED_STYLE = GramCredStyle(self._palette)
+            target.setStyle(_INSTALLED_STYLE)
+        else:
+            _INSTALLED_STYLE.set_palette_tokens(self._palette)
+        self._style = _INSTALLED_STYLE
         target.setStyleSheet(self.generate_stylesheet())
 
     def generate_stylesheet(self) -> str:
@@ -616,7 +743,7 @@ QSplitter::handle:vertical {{
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
     background-color: {p.surface.hex()};
     color: {p.text_primary.hex()};
-    border: 1px solid {p.border.hex()};
+    border: 1px solid {p.border_control.hex()};
     border-radius: {r.md}px;
     padding: {s.xs}px {s.md}px;
     min-height: {c.height_md}px;
@@ -625,7 +752,7 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
 }}
 
 QLineEdit:hover, QComboBox:hover {{
-    border-color: {p.text_tertiary.hex()};
+    border-color: {p.primary.hex()};
 }}
 
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
@@ -699,17 +826,8 @@ QCheckBox {{
     background: transparent;
 }}
 
-QCheckBox::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1px solid {p.border.hex()};
-    background-color: {p.surface.hex()};
-}}
-
-QCheckBox::indicator:checked {{
-    background-color: {p.primary.hex()};
-    border-color: {p.primary.hex()};
+QCheckBox:disabled {{
+    color: {p.text_disabled.hex()};
 }}
 
 /* ── Tables (Fixes Dark Mode white headers & corner button) ── */

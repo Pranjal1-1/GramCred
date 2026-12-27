@@ -115,6 +115,14 @@ _ICON_PATHS: dict[str, str] = {
     "chevron_left": (
         '<path d="M15 6l-6 6 6 6"/>'
     ),
+    "chevron_down": (
+        '<path d="M6 9l6 6 6-6"/>'
+    ),
+    "log_out": (
+        '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'
+        '<path d="M16 17l5-5-5-5"/>'
+        '<path d="M21 12H9"/>'
+    ),
     "bell": (
         '<path d="M18 9a6 6 0 1 0-12 0c0 5.5-2.5 7-2.5 7h17S18 14.5 18 9z"/>'
         '<path d="M10.2 19a2 2 0 0 0 3.6 0"/>'

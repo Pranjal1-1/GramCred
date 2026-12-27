@@ -112,6 +112,7 @@ class TestStageDPages:
         )
 
         # ── Forecasting ──
+        win._navigate_to("forecasting")
         fp = win._forecasting_page
         fp.refresh()
         for i in range(fp._enterprise_combo.count()):
@@ -129,6 +130,7 @@ class TestStageDPages:
         assert "6 Months" in fp._kpi_cards["horizon"]._value.text()
 
         # ── Risk ──
+        win._navigate_to("risk")
         rp = win._risk_page
         rp.refresh()
         for ent_id in (e1.id, e2.id):
@@ -152,6 +154,7 @@ class TestStageDPages:
         assert rp._comp_table.rowCount() == 1
 
         # ── Analytics ──
+        win._navigate_to("analytics")
         ap = win._analytics_page
         ap._on_refresh()
         assert ap._empty.isHidden()
@@ -166,6 +169,7 @@ class TestStageDPages:
         assert "10,000.00" in ap._kpi_cards["income"]._value.text()
 
         # ── Reports ──
+        win._navigate_to("reports")
         rep_page = win._reports_page
         rep_page._title_input.setText("Q4 Executive Snapshot")
         rep_page._generate_report()

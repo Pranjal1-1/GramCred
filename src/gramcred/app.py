@@ -159,6 +159,7 @@ def main() -> int:
                 integrity.ok,
                 "" if integrity.ok else "Database integrity warning",
             )
+            window.notify_vault_save_status(True, "AES-256-GCM vault opened")
             window.show()
 
             logger.info("app.ready", encrypted=True)

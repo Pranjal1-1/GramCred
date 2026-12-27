@@ -257,11 +257,34 @@ QScrollArea#SidebarScroll, QScrollArea#SidebarScroll > QWidget > QWidget {{
     border: none;
 }}
 
+QScrollArea#SidebarScroll QScrollBar:vertical {{
+    background: transparent;
+    width: 5px;
+    margin: 2px 0;
+}}
+
+QScrollArea#SidebarScroll QScrollBar::handle:vertical {{
+    background-color: {p.sidebar_border.hex()};
+    border-radius: 2px;
+    min-height: 24px;
+}}
+
+QScrollArea#SidebarScroll QScrollBar::handle:vertical:hover {{
+    background-color: {p.sidebar_text_muted.hex()};
+}}
+
+QScrollArea#SidebarScroll QScrollBar::add-line:vertical,
+QScrollArea#SidebarScroll QScrollBar::sub-line:vertical,
+QScrollArea#SidebarScroll QScrollBar::add-page:vertical,
+QScrollArea#SidebarScroll QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0px;
+}}
+
 QLabel#SidebarBrandTitle {{
     color: #F8FAFC;
     font-size: {t.size_lg}px;
     font-weight: {t.weight_bold};
-    letter-spacing: 0.2px;
     background: transparent;
 }}
 
@@ -275,14 +298,23 @@ QLabel#SidebarSectionLabel {{
     color: {p.sidebar_text_muted.hex()};
     font-size: 10px;
     font-weight: {t.weight_semibold};
-    padding: {s.sm}px {s.md}px {s.xs}px {s.md}px;
+    padding: {s.sm + 2}px {s.md}px {s.xs}px {s.md}px;
     background: transparent;
+}}
+
+QWidget#SidebarNavContainer, QWidget#SidebarDividerWrap {{
+    background-color: transparent;
+}}
+
+QFrame#SidebarDivider {{
+    background-color: {p.sidebar_border.hex()};
+    border: none;
 }}
 
 QPushButton#SidebarItem {{
     background-color: transparent;
     color: {p.sidebar_text.hex()};
-    border: none;
+    border: 1px solid transparent;
     border-left: 3px solid transparent;
     border-radius: {r.md}px;
     padding: 0 {s.md}px;
@@ -298,18 +330,57 @@ QPushButton#SidebarItem:hover {{
     color: #F8FAFC;
 }}
 
+QPushButton#SidebarItem:pressed {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+    color: #F8FAFC;
+}}
+
+QPushButton#SidebarItem:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 1px solid {p.sidebar_accent.hex()};
+    padding: 0 {s.md}px 0 {s.md + 2}px;
+}}
+
 QPushButton#SidebarItem[active="true"] {{
     background-color: {p.sidebar_active_bg.css_rgba()};
     color: {p.sidebar_active_text.hex()};
+    border: 1px solid transparent;
     border-left: 3px solid {p.sidebar_accent.hex()};
     border-top-left-radius: 0px;
     border-bottom-left-radius: 0px;
     font-weight: {t.weight_semibold};
 }}
 
+QPushButton#SidebarItem[active="true"]:hover {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+    color: {p.sidebar_active_text.hex()};
+}}
+
+QPushButton#SidebarItem[active="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 3px solid {p.sidebar_accent.hex()};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    padding: 0 {s.md}px;
+}}
+
 QPushButton#SidebarItem[collapsed="true"] {{
     text-align: center;
-    padding: 0;
+    padding: 0 3px 0 1px;
+}}
+
+QPushButton#SidebarItem[collapsed="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 1px solid {p.sidebar_accent.hex()};
+    padding: 0 3px 0 3px;
+}}
+
+QPushButton#SidebarItem[collapsed="true"][active="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 3px solid {p.sidebar_accent.hex()};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    padding: 0 3px 0 1px;
 }}
 
 QPushButton#SidebarCollapseBtn {{
@@ -326,10 +397,20 @@ QPushButton#SidebarCollapseBtn {{
 
 QPushButton#SidebarCollapseBtn:hover {{
     background-color: {p.sidebar_hover_bg.hex()};
+    color: #F8FAFC;
+}}
+
+QPushButton#SidebarCollapseBtn:pressed {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+}}
+
+QPushButton#SidebarCollapseBtn:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
 }}
 
 QFrame#SidebarFooter {{
     background-color: transparent;
+    border: none;
     border-top: 1px solid {p.sidebar_border.hex()};
 }}
 
@@ -360,24 +441,6 @@ QLabel#BreadcrumbCurrent {{
     background: transparent;
 }}
 
-QPushButton#TopBarSearchBtn {{
-    background-color: {p.surface_sunken.hex()};
-    color: {p.text_secondary.hex()};
-    border: 1px solid {p.border_subtle.hex()};
-    border-radius: {r.md}px;
-    padding: 0 {s.md}px;
-    font-size: {t.size_sm}px;
-    text-align: left;
-    min-height: 32px;
-    max-height: 32px;
-}}
-
-QPushButton#TopBarSearchBtn:hover {{
-    border-color: {p.border.hex()};
-    color: {p.text_primary.hex()};
-    background-color: {p.surface_hover.hex()};
-}}
-
 QPushButton#TopBarIconBtn {{
     background-color: transparent;
     color: {p.text_secondary.hex()};
@@ -395,10 +458,34 @@ QPushButton#TopBarIconBtn:hover {{
     border-color: {p.border.hex()};
 }}
 
-QFrame#TopBarUserChip {{
+QPushButton#TopBarIconBtn:pressed {{
+    background-color: {p.surface_hover.hex()};
+}}
+
+QPushButton#TopBarIconBtn:focus {{
+    border: 2px solid {p.border_focus.hex()};
+}}
+
+QPushButton#TopBarUserBtn {{
     background-color: {p.surface_sunken.hex()};
     border: 1px solid {p.border_subtle.hex()};
     border-radius: {r.md}px;
+    padding: 0;
+    text-align: left;
+}}
+
+QPushButton#TopBarUserBtn:hover {{
+    background-color: {p.surface_hover.hex()};
+    border-color: {p.border.hex()};
+}}
+
+QPushButton#TopBarUserBtn:pressed {{
+    background-color: {p.surface_sunken.hex()};
+    border-color: {p.primary_border.hex()};
+}}
+
+QPushButton#TopBarUserBtn:focus {{
+    border: 2px solid {p.border_focus.hex()};
 }}
 
 QLabel#UserAvatar {{
@@ -429,14 +516,53 @@ QFrame#StatusBar, QWidget#StatusBar {{
     border-top: 1px solid {p.border_subtle.hex()};
 }}
 
-QLabel#StatusBarLabel {{
-    color: {p.text_tertiary.hex()};
-    font-size: {t.size_xs}px;
-    padding: 0 {s.xs}px;
+QLabel#StatusBarDot {{
     background: transparent;
 }}
 
-/* ── Page Header ── */
+QLabel#StatusBarSep {{
+    color: {p.border.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.xxs}px;
+    background: transparent;
+}}
+
+QLabel#StatusBarLabel {{
+    color: {p.text_tertiary.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.xxs}px;
+    background: transparent;
+}}
+
+QLabel#StatusBarLabel[tone="danger"] {{
+    color: {p.danger.hex()};
+    font-weight: {t.weight_semibold};
+}}
+
+QLabel#StatusBarTransient {{
+    color: {p.text_secondary.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.md}px;
+    background: transparent;
+}}
+
+/* ── Page Container & Header ── */
+QWidget#PageContainer,
+QWidget#PageContainerContent,
+QScrollArea#PageContainerScroll,
+QScrollArea#PageContainerScroll > QWidget > QWidget {{
+    background-color: transparent;
+    border: none;
+}}
+
+QLabel#PageEyebrow {{
+    color: {p.text_tertiary.hex()};
+    font-size: 10px;
+    font-weight: {t.weight_semibold};
+    padding: 0;
+    background: transparent;
+}}
+
 QLabel#PageTitle {{
     color: {p.text_primary.hex()};
     font-size: {t.size_xl}px;
@@ -920,6 +1046,17 @@ QMenu::item {{
 QMenu::item:selected {{
     background-color: {p.primary_subtle.hex()};
     color: {p.primary.hex()};
+}}
+
+QMenu::item:disabled {{
+    color: {p.text_secondary.hex()};
+    background-color: transparent;
+}}
+
+QMenu::separator {{
+    height: 1px;
+    background-color: {p.border_subtle.hex()};
+    margin: 4px 8px;
 }}
 
 QTabWidget::pane {{

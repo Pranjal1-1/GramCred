@@ -37,6 +37,7 @@ class ExecutorState(Enum):
     """Lifecycle states of ``DbExecutor``."""
 
     RUNNING = "running"
+    PAUSED = "paused"
     SHUTTING_DOWN = "shutting_down"
     CLOSED = "closed"
 
@@ -241,14 +242,12 @@ class DbExecutor(QObject):
         if on_success is not None:
             on_success(result)
 
-    def shutdown(self, timeout_ms: int = 5000) -> bool:
-        """Ordered safe shutdown before closing the encrypted database vault.
+    def drain(self, timeout_ms: int = 5000) -> bool:
+        """Non-destructively pause, cancel pending work, and wait for active jobs.
 
-        1. Transition to SHUTTING_DOWN (rejects new submissions).
-        2. Cooperatively signal cancellation for pending/active handles.
-        3. Clear unstarted queued runnables from the pool.
-        4. Wait up to ``timeout_ms`` for any active transaction to complete cleanly.
-        5. Transition to CLOSED and clear connection reference.
+        Keeps the SQLite connection intact and transitions to ``PAUSED`` so
+        ``resume()`` can restore normal operation if a subsequent vault flush
+        fails and the user elects to keep GramCred open.
         """
         with self._lock:
             if self._state == ExecutorState.CLOSED:
@@ -265,9 +264,37 @@ class DbExecutor(QObject):
 
         with self._lock:
             self._active_handles.clear()
-            self._conn = None
-            self._state = ExecutorState.CLOSED
+            if self._state != ExecutorState.CLOSED:
+                self._state = ExecutorState.PAUSED
 
         self.busy_changed.emit(False)
+        logger.info("db_executor.drained", drained=drained)
+        return drained
+
+    def resume(self) -> bool:
+        """Resume accepting tasks after a non-destructive ``drain()``.
+
+        Returns ``True`` if transitioned back to ``RUNNING``, ``False`` if closed.
+        """
+        with self._lock:
+            if self._state == ExecutorState.CLOSED:
+                return False
+            self._state = ExecutorState.RUNNING
+            return True
+
+    def shutdown(self, timeout_ms: int = 5000) -> bool:
+        """Ordered permanent shutdown before closing the encrypted database vault.
+
+        1. Drain active/queued work safely.
+        2. Transition permanently to CLOSED and clear connection reference.
+        """
+        with self._lock:
+            if self._state == ExecutorState.CLOSED:
+                return True
+        drained = self.drain(timeout_ms=timeout_ms)
+        with self._lock:
+            self._active_handles.clear()
+            self._conn = None
+            self._state = ExecutorState.CLOSED
         logger.info("db_executor.shutdown", drained=drained)
         return drained

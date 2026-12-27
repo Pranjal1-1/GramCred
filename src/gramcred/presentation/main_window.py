@@ -20,9 +20,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gramcred import __app_name__, __version__
 from gramcred.infrastructure.config import save_theme_preference
 from gramcred.presentation.design_system.components.sidebar import (
     NAV_DISPLAY_TITLES,
+    NAV_SHORTCUTS,
     Sidebar,
 )
 from gramcred.presentation.design_system.components.status_bar import StatusBar
@@ -48,6 +50,7 @@ from gramcred.presentation.pages.knowledge import KnowledgePage
 from gramcred.presentation.pages.reports import ReportsPage
 from gramcred.presentation.pages.risk import RiskPage
 from gramcred.presentation.pages.settings import SettingsPage
+from gramcred.presentation.shell_router import PageRegistry, PageSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,29 +62,6 @@ if TYPE_CHECKING:
     from gramcred.presentation.services import AppServices
 
 logger = structlog.get_logger("gramcred.ui")
-
-
-class PlaceholderPage(QWidget):
-    """Temporary placeholder for pages scheduled in a later redesign stage."""
-
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        from gramcred.presentation.design_system.components.empty_state import EmptyState
-        from gramcred.presentation.design_system.components.page_header import PageHeader
-        from gramcred.presentation.design_system.tokens import SPACING
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACING.xl, SPACING.lg, SPACING.xl, SPACING.lg)
-
-        header = PageHeader(title=title, subtitle="Scheduled for Stage D redesign")
-        layout.addWidget(header)
-
-        empty = EmptyState(
-            icon_char="analytics",
-            title=title,
-            message="This workspace is scheduled for implementation in the upcoming Analytics & Reports stage.",
-        )
-        layout.addWidget(empty, 1)
 
 
 class MainWindow(QMainWindow):
@@ -102,9 +82,9 @@ class MainWindow(QMainWindow):
         self._theme = theme
         self._enterprise_service = enterprise_service
         self._actor = actor
+        self._services: AppServices | None = None
         self._page_indices = {}
         self._current_page = "dashboard"
-        self._dirty_pages: set[str] = set()
         self._vault_flush_callback: Callable[[], bool] | None = None
         self._db_executor = DbExecutor(parent=self)
         self._task_runner = TaskRunner(parent=self)
@@ -112,11 +92,12 @@ class MainWindow(QMainWindow):
 
         self._configure_window()
         self._build_layout()
+        self._router = PageRegistry(self._content_stack, initial_palette=self._theme.palette)
         self._register_pages()
         self._connect_signals()
         self._setup_shortcuts()
 
-        # Apply theme globally and propagate to custom widgets
+        # Apply theme globally and propagate to shell + active page (hidden pages defer).
         self._theme.apply_to_app()
         self._on_theme_changed(self._theme.palette)
 
@@ -172,7 +153,7 @@ class MainWindow(QMainWindow):
         ico_candidates.append(Path(__file__).resolve().parents[3] / "packaging" / "assets" / "gramcred.ico")
         icon = next((QIcon(str(p)) for p in ico_candidates if p.is_file()), None)
         if icon is None or icon.isNull():
-            icon = svg_icon("brand", "#0B6E8C", size=32)
+            icon = svg_icon("brand", self._theme.palette.primary.hex(), size=32)
         self.setWindowIcon(icon)
 
     def _build_layout(self) -> None:
@@ -199,6 +180,7 @@ class MainWindow(QMainWindow):
         right.addWidget(self._content_stack, 1)
 
         self._status_bar = StatusBar()
+        self._status_bar.bind_event_bus(self._event_bus, owner=self._status_bar)
         right.addWidget(self._status_bar)
 
         outer.addLayout(right, 1)
@@ -222,31 +204,115 @@ class MainWindow(QMainWindow):
         self._admin_page = AdminPage()
         self._settings_page = SettingsPage(theme=self._theme)
 
-        pages: dict[str, QWidget] = {
-            "dashboard": self._dashboard_page,
-            "enterprises": self._enterprises_page,
-            "financials": self._financials_page,
-            "forecasting": self._forecasting_page,
-            "risk": self._risk_page,
-            "analytics": self._analytics_page,
-            "reports": self._reports_page,
-            "documents": self._documents_page,
-            "knowledge": self._knowledge_page,
-            "ai": self._ai_page,
-            "admin": self._admin_page,
-            "settings": self._settings_page,
-        }
+        specs: list[PageSpec] = [
+            PageSpec(
+                key="dashboard",
+                widget=self._dashboard_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._dashboard_page.bind(s, a)),
+                refresh_fn=self._dashboard_page.refresh,
+                theme_fn=self._dashboard_page.apply_theme,
+                eager_bind=True,
+            ),
+            PageSpec(
+                key="enterprises",
+                widget=self._enterprises_page,
+                bind_fn=lambda: self._bind_page(
+                    lambda s, a: self._enterprises_page.set_context(
+                        s.enterprises, a, app_services=s
+                    )
+                ),
+                refresh_fn=self._enterprises_page.refresh,
+                theme_fn=self._enterprises_page.apply_theme,
+            ),
+            PageSpec(
+                key="financials",
+                widget=self._financials_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._financials_page.bind(s, a)),
+                refresh_fn=self._financials_page.refresh,
+                theme_fn=self._financials_page.apply_theme,
+            ),
+            PageSpec(
+                key="forecasting",
+                widget=self._forecasting_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._forecasting_page.bind(s, a)),
+                refresh_fn=self._forecasting_page.refresh,
+                theme_fn=self._forecasting_page.apply_theme,
+            ),
+            PageSpec(
+                key="risk",
+                widget=self._risk_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._risk_page.bind(s, a)),
+                refresh_fn=self._risk_page.refresh,
+                theme_fn=self._risk_page.apply_theme,
+            ),
+            PageSpec(
+                key="analytics",
+                widget=self._analytics_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._analytics_page.bind(s, a)),
+                refresh_fn=self._analytics_page.refresh,
+                theme_fn=self._analytics_page.apply_theme,
+            ),
+            PageSpec(
+                key="reports",
+                widget=self._reports_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._reports_page.bind(s, a)),
+                refresh_fn=self._reports_page.refresh,
+                theme_fn=self._reports_page.apply_theme,
+            ),
+            PageSpec(
+                key="documents",
+                widget=self._documents_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._documents_page.bind(s, a)),
+                refresh_fn=self._documents_page.refresh,
+                theme_fn=self._documents_page.apply_theme,
+            ),
+            PageSpec(
+                key="knowledge",
+                widget=self._knowledge_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._knowledge_page.bind(s, a)),
+                theme_fn=self._knowledge_page.apply_theme,
+            ),
+            PageSpec(
+                key="ai",
+                widget=self._ai_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._ai_page.bind(s, a)),
+                refresh_fn=self._ai_page.refresh,
+                theme_fn=self._ai_page.apply_theme,
+            ),
+            PageSpec(
+                key="admin",
+                widget=self._admin_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._admin_page.bind(s, a)),
+                refresh_fn=self._admin_page.refresh,
+                theme_fn=self._admin_page.apply_theme,
+            ),
+            PageSpec(
+                key="settings",
+                widget=self._settings_page,
+                bind_fn=lambda: self._bind_page(lambda s, a: self._settings_page.bind(s, a)),
+                refresh_fn=self._settings_page.refresh,
+                theme_fn=self._settings_page.apply_theme,
+                eager_bind=True,
+            ),
+        ]
 
-        for key, page in pages.items():
-            idx = self._content_stack.addWidget(page)
-            self._page_indices[key] = idx
+        for spec in specs:
+            idx = self._router.register(spec)
+            self._page_indices[spec.key] = idx
 
         self._navigate_to("dashboard")
+
+    def _bind_page(self, callback: Callable[[AppServices, AuthenticatedContext], None]) -> None:
+        if self._services is not None and self._actor is not None:
+            callback(self._services, self._actor)
 
     def _connect_signals(self) -> None:
         self._sidebar.navigation_requested.connect(self._navigate_to)
         self._top_bar.theme_toggle_requested.connect(self._toggle_theme)
         self._top_bar.search_requested.connect(self._on_search_requested)
+        self._top_bar.settings_requested.connect(lambda: self._navigate_to("settings"))
+        self._top_bar.about_requested.connect(self._show_about_dialog)
+        self._top_bar.exit_requested.connect(self.close)
         self._dashboard_page.add_enterprise_requested.connect(
             lambda: self._navigate_to("enterprises")
         )
@@ -256,30 +322,7 @@ class MainWindow(QMainWindow):
 
     def _on_app_event(self, event: AppEvent) -> None:
         affected = EVENT_PAGE_INVALIDATIONS.get(type(event), frozenset())
-        for key in affected:
-            if key != self._current_page:
-                self._dirty_pages.add(key)
-
-    def _refresh_page_if_dirty(self, key: str) -> None:
-        if key not in self._dirty_pages:
-            return
-        self._dirty_pages.discard(key)
-        page_map: dict[str, object] = {
-            "dashboard": self._dashboard_page,
-            "enterprises": self._enterprises_page,
-            "financials": self._financials_page,
-            "forecasting": self._forecasting_page,
-            "risk": self._risk_page,
-            "analytics": self._analytics_page,
-            "reports": self._reports_page,
-            "documents": self._documents_page,
-            "admin": self._admin_page,
-            "settings": self._settings_page,
-        }
-        target = page_map.get(key)
-        refresh_fn = getattr(target, "refresh", None)
-        if callable(refresh_fn):
-            refresh_fn()
+        self._router.mark_dirty(affected)
 
     def _setup_shortcuts(self) -> None:
         theme_action = QAction("Toggle Theme", self)
@@ -292,37 +335,42 @@ class MainWindow(QMainWindow):
         sidebar_action.triggered.connect(self._sidebar.toggle_collapsed)
         self.addAction(sidebar_action)
 
-        search_action = QAction("Search", self)
-        search_action.setShortcut(QKeySequence("Ctrl+K"))
-        search_action.triggered.connect(self._top_bar.search_requested.emit)
-        self.addAction(search_action)
-
-        nav_keys = [
-            "dashboard", "enterprises", "financials", "forecasting",
-            "risk", "analytics", "reports", "documents", "admin",
-        ]
-        for i, key in enumerate(nav_keys[:9], 1):
-            action = QAction(f"Nav {key}", self)
-            action.setShortcut(QKeySequence(f"Ctrl+{i}"))
+        for key, shortcut in NAV_SHORTCUTS.items():
+            action = QAction(NAV_DISPLAY_TITLES.get(key, key.title()), self)
+            action.setShortcut(QKeySequence(shortcut))
             action.triggered.connect(lambda checked=False, k=key: self._navigate_to(k))
             self.addAction(action)
 
     def _navigate_to(self, key: str) -> None:
-        if key in self._page_indices:
-            self._current_page = key
-            self._content_stack.setCurrentIndex(self._page_indices[key])
-            self._sidebar.set_active(key)
-            display_title = NAV_DISPLAY_TITLES.get(key, key.replace("_", " ").title())
-            self._top_bar.set_context(display_title)
-            self._refresh_page_if_dirty(key)
-            logger.info("navigation", page=key)
+        navigated, error = self._router.activate(key)
+        if not navigated:
+            return
+        self._current_page = key
+        self._sidebar.set_active(key)
+        display_title = NAV_DISPLAY_TITLES.get(key, key.replace("_", " ").title())
+        self._top_bar.set_context(display_title)
+        if error is not None:
+            self.show_toast(
+                f"Unable to load {display_title}: {error}",
+                tone="danger",
+                duration_ms=5500,
+            )
+        logger.info("navigation", page=key)
 
     def _on_search_requested(self) -> None:
-        self._status_bar.set_message("Global search coming in a future release")
-        self.show_toast("Global search (Ctrl+K) is coming in a future release.", tone="info")
-        logger.info("search.requested_placeholder")
+        """Future CommandPalette hook (SH-02); never alters StatusBar health."""
+        logger.debug("search.hook_invoked")
 
-    def set_database_status(self, ok: bool, message: str = "") -> None:
+    def _show_about_dialog(self) -> None:
+        QMessageBox.about(
+            self,
+            f"About {__app_name__}",
+            f"<h3>{__app_name__} v{__version__}</h3>"
+            "<p>Offline-first financial intelligence for Windows.</p>"
+            "<p>Local data is protected at rest with AES-256-GCM authenticated encryption.</p>",
+        )
+
+    def set_database_status(self, ok: bool | None, message: str = "") -> None:
         self._status_bar.set_database_status(ok, message)
 
     def set_vault_flush_callback(self, callback: Callable[[], bool] | None) -> None:
@@ -330,16 +378,16 @@ class MainWindow(QMainWindow):
         self._vault_flush_callback = callback
 
     def notify_vault_save_status(self, ok: bool, message: str) -> None:
-        """Surface encrypted vault persistence status and failures clearly."""
-        self._status_bar.set_database_status(ok, message)
+        """Publish encrypted vault state independently of DB integrity status (SH-03)."""
         self._event_bus.publish(VaultStateChanged(ok=ok, message=message))
         if not ok:
             self.show_toast(message, tone="danger", duration_ms=6500)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        # Ordered safe shutdown: stop IO workers and drain DB lane BEFORE vault flush/close.
-        self._task_runner.shutdown(timeout_ms=5000)
-        self._db_executor.shutdown(timeout_ms=5000)
+        # Non-destructive drain BEFORE vault flush so executors stay resumable if
+        # flush fails and the user chooses to keep GramCred open.
+        self._task_runner.drain(timeout_ms=5000)
+        self._db_executor.drain(timeout_ms=5000)
         if self._vault_flush_callback is not None:
             try:
                 self._vault_flush_callback()
@@ -353,34 +401,34 @@ class MainWindow(QMainWindow):
                     QMessageBox.StandardButton.Yes,
                 )
                 if reply != QMessageBox.StandardButton.No:
+                    self._db_executor.resume()
+                    self._task_runner.resume()
                     event.ignore()
                     return
+        self._task_runner.shutdown(timeout_ms=5000)
+        self._db_executor.shutdown(timeout_ms=5000)
         super().closeEvent(event)
 
     def _update_user_display(self, actor: AuthenticatedContext) -> None:
         role_label = next(iter(actor.roles)).value if actor.roles else "user"
         self._top_bar.set_user(actor.display_name or actor.username, role_label)
 
-    def bind_services(self, services: AppServices, actor: AuthenticatedContext) -> None:
-        """Attach authenticated live application services to all wired pages."""
+    def bind_services(
+        self,
+        services: AppServices,
+        actor: AuthenticatedContext,
+        *,
+        eager_bind: bool = False,
+    ) -> None:
+        """Attach authenticated services; binds dashboard/settings eagerly and others lazily."""
+        self._services = services
         self._enterprise_service = services.enterprises
         self._actor = actor
         self._db_executor.attach_connection(services.conn)
         self._financials_page.set_event_bus(self._event_bus)
         self._ai_page.set_db_executor(self._db_executor)
         self._update_user_display(actor)
-        self._dashboard_page.bind(services, actor)
-        self._enterprises_page.set_context(services.enterprises, actor, app_services=services)
-        self._financials_page.bind(services, actor)
-        self._forecasting_page.bind(services, actor)
-        self._risk_page.bind(services, actor)
-        self._analytics_page.bind(services, actor)
-        self._reports_page.bind(services, actor)
-        self._documents_page.bind(services, actor)
-        self._knowledge_page.bind(services, actor)
-        self._ai_page.bind(services, actor)
-        self._admin_page.bind(services, actor)
-        self._settings_page.bind(services, actor)
+        self._router.attach_context(eager_bind=eager_bind)
 
     def _toggle_theme(self) -> None:
         self._theme.toggle()
@@ -401,15 +449,4 @@ class MainWindow(QMainWindow):
         self._top_bar.set_theme_icon(self._theme.is_dark)
         self._status_bar.apply_theme(palette)
         self._toast.apply_theme(palette)
-        self._dashboard_page.apply_theme(palette)
-        self._enterprises_page.apply_theme(palette)
-        self._financials_page.apply_theme(palette)
-        self._forecasting_page.apply_theme(palette)
-        self._risk_page.apply_theme(palette)
-        self._analytics_page.apply_theme(palette)
-        self._reports_page.apply_theme(palette)
-        self._documents_page.apply_theme(palette)
-        self._knowledge_page.apply_theme(palette)
-        self._ai_page.apply_theme(palette)
-        self._admin_page.apply_theme(palette)
-        self._settings_page.apply_theme(palette)
+        self._router.apply_theme(palette)

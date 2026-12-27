@@ -241,8 +241,11 @@ class TaskRunner(QObject):
         if on_success is not None:
             on_success(result)
 
-    def shutdown(self, timeout_ms: int = 5000) -> bool:
-        """Cooperatively cancel, clear queued jobs, and wait up to ``timeout_ms``."""
+    def drain(self, timeout_ms: int = 5000) -> bool:
+        """Non-destructively pause, cancel pending work, and wait for active jobs.
+
+        Leaves the runner resumable via ``resume()`` if the user aborts window close.
+        """
         with self._lock:
             if self._closed:
                 return True
@@ -258,8 +261,27 @@ class TaskRunner(QObject):
 
         with self._lock:
             self._active_handles.clear()
-            self._closed = True
 
         self.active_count_changed.emit(0)
+        logger.info("task_runner.drained", drained=drained)
+        return drained
+
+    def resume(self) -> bool:
+        """Resume accepting tasks after a non-destructive ``drain()``."""
+        with self._lock:
+            if self._closed:
+                return False
+            self._shutting_down = False
+            return True
+
+    def shutdown(self, timeout_ms: int = 5000) -> bool:
+        """Cooperatively cancel, drain, and permanently close this runner."""
+        with self._lock:
+            if self._closed:
+                return True
+        drained = self.drain(timeout_ms=timeout_ms)
+        with self._lock:
+            self._active_handles.clear()
+            self._closed = True
         logger.info("task_runner.shutdown", drained=drained)
         return drained

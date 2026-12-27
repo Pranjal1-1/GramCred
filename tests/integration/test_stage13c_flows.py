@@ -105,7 +105,8 @@ class TestStage13CFlows:
             qtbot.addWidget(window)
             window.bind_services(services, actor)
 
-            # DocumentsPage shows encrypted attachment.
+            # Navigating to Documents lazily binds and shows encrypted attachment.
+            window._navigate_to("documents")
             assert window._documents_page._table.rowCount() == 1
             assert window._documents_page._table.item(0, 3).text() == "Yes"  # type: ignore[union-attr]
 

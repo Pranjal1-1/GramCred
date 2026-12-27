@@ -144,6 +144,7 @@ class TestKnowledgeAndAiUi:
         """AiAssistantPage handles grounded analysis, unavailable/consent states, isolation, and clear."""
         window, actor = _setup_window(qtbot, db_connection, test_config, tmp_path)
         assert window._enterprise_service is not None
+        window._navigate_to("ai")
         page = window._ai_page
         services = page._services
         assert services is not None

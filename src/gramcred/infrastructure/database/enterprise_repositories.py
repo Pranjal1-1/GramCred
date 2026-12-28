@@ -52,6 +52,14 @@ def _build_enterprise_filter(
     return where_sql, params
 
 
+_ENTERPRISE_SORT_SQL: dict[str, str] = {
+    "name": "name COLLATE NOCASE ASC, id ASC",
+    "code": "code COLLATE NOCASE ASC, id ASC",
+    "newest": "created_at DESC, id DESC",
+    "status": "status ASC, name COLLATE NOCASE ASC, id ASC",
+}
+
+
 class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
     """SQLite persistence for enterprises and append-only revision history."""
 
@@ -150,11 +158,13 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
         search: str | None = None,
         status: EnterpriseStatus | None = None,
         sector: str | None = None,
+        sort: str = "name",
         limit: int = 100,
         offset: int = 0,
     ) -> list[Enterprise]:
         bounded_limit = max(1, min(int(limit), 500))
         bounded_offset = max(0, int(offset))
+        order_sql = _ENTERPRISE_SORT_SQL.get(sort, _ENTERPRISE_SORT_SQL["name"])
         where_sql, params = _build_enterprise_filter(
             search=search,
             status=status,
@@ -168,7 +178,7 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
                        created_at, updated_at, archived_at
                 FROM enterprises
                 {where_sql}
-                ORDER BY name COLLATE NOCASE ASC, id ASC
+                ORDER BY {order_sql}
                 LIMIT ? OFFSET ?
                 """,
                 (*params, bounded_limit, bounded_offset),
@@ -193,6 +203,25 @@ class SqliteEnterpriseRepository(SqliteRepository, EnterpriseRepository):
                 tuple(params),
             ).fetchone()
         return int(row[0]) if row is not None else 0
+
+    def count_by_status(self) -> dict[str, int]:
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM enterprises GROUP BY status"
+            ).fetchall()
+        return {str(row["status"]): int(row["cnt"]) for row in rows}
+
+    def list_sectors(self) -> list[str]:
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT DISTINCT TRIM(sector) AS sector_name
+                FROM enterprises
+                WHERE TRIM(sector) != ''
+                ORDER BY sector_name COLLATE NOCASE ASC
+                """
+            ).fetchall()
+        return [str(row["sector_name"]) for row in rows]
 
     def list_revisions(
         self,

@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gramcred.presentation.design_system.components.financial_value import FinancialValue
+from gramcred.presentation.design_system.components.risk_badge import RiskBadge
 from gramcred.presentation.design_system.icons import render_icon_pixmap, svg_icon
 from gramcred.presentation.design_system.tokens import (
     LIGHT_PALETTE,
@@ -115,7 +117,7 @@ class SectionCard(QFrame):
 
 
 class KpiCard(QFrame):
-    """Token-styled KPI metric card with optional SVG icon and delta/hint line."""
+    """Token-styled KPI metric card with tabular numerals, icon, hint, and a11y metadata."""
 
     def __init__(
         self,
@@ -130,8 +132,11 @@ class KpiCard(QFrame):
         super().__init__(parent)
         self.setObjectName("MetricCard")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._metric_label_text = label
         self._icon_name = icon_name
         self._accent_tone = accent_tone
+        self._loading = False
+        self._semantic_value_tone: str | None = None
         self._palette: ColorPalette = LIGHT_PALETTE
 
         layout = QVBoxLayout(self)
@@ -142,6 +147,7 @@ class KpiCard(QFrame):
         top.setSpacing(SPACING.sm)
         self._label = QLabel(label.upper())
         self._label.setObjectName("MetricLabel")
+        self._label.setWordWrap(True)
         top.addWidget(self._label, 1)
 
         self._icon_label = QLabel()
@@ -152,26 +158,88 @@ class KpiCard(QFrame):
         top.addWidget(self._icon_label)
         layout.addLayout(top)
 
-        self._value = QLabel(value)
+        self._value = FinancialValue(None, unavailable_text=value)
         self._value.setObjectName("MetricValue")
+        self._value.setText(value)
+        val_font = self._value.font()
+        val_font.setPixelSize(TYPOGRAPHY.size_xl)
+        val_font.setWeight(val_font.Weight.Bold)
+        self._value.setFont(val_font)
+        self._value.setWordWrap(False)
         layout.addWidget(self._value)
 
         self._hint = QLabel(hint)
         self._hint.setObjectName("MetricDelta")
+        self._hint.setWordWrap(True)
         self._hint.setVisible(bool(hint))
         layout.addWidget(self._hint)
 
+        self._update_accessibility(value, hint)
         self.apply_theme(self._palette)
 
     def set_value(self, value: str, *, hint: str | None = None) -> None:
+        """Set formatted text metric value (backward-compatible API)."""
+        self._loading = False
+        self._semantic_value_tone = None
         self._value.setText(value)
+        self._value.setToolTip(value)
         if hint is not None:
             self._hint.setText(hint)
             self._hint.setVisible(bool(hint))
+        self._update_accessibility(value, self._hint.text() if self._hint.isVisible() else "")
+        self.apply_theme(self._palette)
+
+    def set_financial_value(
+        self,
+        amount_minor: int | None,
+        currency: str = "INR",
+        *,
+        signed: bool = False,
+        compact: bool = False,
+        semantic: bool = False,
+        hint: str | None = None,
+        unavailable_text: str = "\u2014",
+    ) -> None:
+        """Populate card value directly from exact integer minor units."""
+        self._loading = False
+        self._value.set_value(
+            amount_minor,
+            currency=currency,
+            signed=signed,
+            compact=compact,
+            semantic=semantic,
+            unavailable_text=unavailable_text,
+        )
+        self._semantic_value_tone = self._value.tone if (semantic or signed or amount_minor is None) else None
+        if hint is not None:
+            self._hint.setText(hint)
+            self._hint.setVisible(bool(hint))
+        self._update_accessibility(
+            self._value.accessibleName(),
+            self._hint.text() if self._hint.isVisible() else "",
+        )
+        self.apply_theme(self._palette)
+
+    def set_loading(self, loading: bool, label: str = "Loading\u2026") -> None:
+        """Display restrained non-blocking loading text without altering layout height."""
+        self._loading = loading
+        if loading:
+            self._semantic_value_tone = "muted"
+            self._value.setText(label)
+            self._value.setToolTip(label)
+            self._update_accessibility(label, "")
+            self.apply_theme(self._palette)
 
     def set_tone(self, tone: str) -> None:
         self._accent_tone = tone
         self.apply_theme(self._palette)
+
+    def _update_accessibility(self, value_text: str, hint_text: str) -> None:
+        self.setAccessibleName(f"{self._metric_label_text}: {value_text}")
+        self.setAccessibleDescription(
+            f"{self._metric_label_text} is {value_text}."
+            + (f" {hint_text}" if hint_text else "")
+        )
 
     def apply_theme(self, palette: ColorPalette) -> None:
         self._palette = palette
@@ -190,14 +258,24 @@ class KpiCard(QFrame):
             self._icon_label.setStyleSheet(
                 f"background-color: {bg.hex()}; border-radius: 6px;"
             )
+        value_color_map = {
+            "success": palette.success.hex(),
+            "danger": palette.danger.hex(),
+            "muted": palette.text_tertiary.hex(),
+            "neutral": palette.text_secondary.hex(),
+        }
+        val_hex = value_color_map.get(self._semantic_value_tone or "", palette.text_primary.hex())
+        self._value.setStyleSheet(f"color: {val_hex}; background: transparent;")
 
 
 class RiskGaugeBar(QWidget):
-    """Restrained linear risk score indicator (0..100) with semantic band color."""
+    """Restrained linear risk score indicator (0..100) paired with icon+text ``RiskBadge``."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._score = 0
+        self._level = "unassessed"
+        self._unavailable = True
         self._palette: ColorPalette = LIGHT_PALETTE
 
         layout = QVBoxLayout(self)
@@ -205,12 +283,17 @@ class RiskGaugeBar(QWidget):
         layout.setSpacing(SPACING.xs)
 
         row = QHBoxLayout()
+        row.setSpacing(SPACING.sm)
         self._title = QLabel("Risk Score")
         self._title.setObjectName("SecondaryLabel")
-        self._value = QLabel("0 / 100")
-        self._value.setObjectName("SectionTitle")
         row.addWidget(self._title)
         row.addStretch()
+
+        self._badge = RiskBadge(None)
+        row.addWidget(self._badge)
+
+        self._value = QLabel("\u2014 / 100")
+        self._value.setObjectName("SectionTitle")
         row.addWidget(self._value)
         layout.addLayout(row)
 
@@ -221,20 +304,48 @@ class RiskGaugeBar(QWidget):
         self._bar.setFixedHeight(10)
         layout.addWidget(self._bar)
 
+        self.setAccessibleName("Risk score unassessed")
+        self.apply_theme(self._palette)
+
+    @property
+    def badge(self) -> RiskBadge:
+        return self._badge
+
     def set_score(self, score: int, level: str = "low") -> None:
+        self._unavailable = False
         self._score = max(0, min(100, int(score)))
+        self._level = level.strip().lower() or "low"
         self._bar.setValue(self._score)
         self._value.setText(f"{self._score} / 100")
-        self._level = level.lower()
+        self._badge.set_level(self._level, show_suffix=False)
+        a11y = f"Risk score {self._score} out of 100, {self._badge.text} risk"
+        self.setAccessibleName(a11y)
+        self.setAccessibleDescription(a11y)
+        self._bar.setAccessibleName(a11y)
+        self.apply_theme(self._palette)
+
+    def set_unavailable(self, text: str = "unassessed") -> None:
+        """Render an honest unassessed/unavailable indicator with zero misleading fill."""
+        self._unavailable = True
+        self._score = 0
+        self._level = text.strip().lower() if text.strip().lower() in {"unassessed", "unavailable"} else "unassessed"
+        self._bar.setValue(0)
+        self._value.setText("\u2014 / 100")
+        self._badge.set_level(self._level)
+        a11y = f"Risk score {self._badge.text.lower()}"
+        self.setAccessibleName(a11y)
+        self.setAccessibleDescription(a11y)
+        self._bar.setAccessibleName(a11y)
         self.apply_theme(self._palette)
 
     def apply_theme(self, palette: ColorPalette) -> None:
         self._palette = palette
-        level = getattr(self, "_level", "low")
+        self._badge.apply_theme(palette)
         color = {
             "high": palette.risk_high,
             "medium": palette.risk_medium,
-        }.get(level, palette.risk_low)
+            "low": palette.risk_low,
+        }.get(self._level, palette.border)
         self._bar.setStyleSheet(
             f"QProgressBar {{ background-color: {palette.surface_sunken.hex()}; "
             f"border-radius: 5px; }}"

@@ -796,6 +796,87 @@ QLabel#BadgeNeutral {{
     font-weight: {t.weight_semibold};
 }}
 
+/* ── FinancialValue & RiskBadge (Phase D2) ── */
+QLabel#FinancialValue {{
+    color: {p.text_primary.hex()};
+    background: transparent;
+}}
+
+QLabel#FinancialValue[tone="success"] {{
+    color: {p.success.hex()};
+}}
+
+QLabel#FinancialValue[tone="danger"] {{
+    color: {p.danger.hex()};
+}}
+
+QLabel#FinancialValue[tone="neutral"] {{
+    color: {p.text_secondary.hex()};
+}}
+
+QLabel#FinancialValue[tone="muted"] {{
+    color: {p.text_tertiary.hex()};
+}}
+
+QFrame#RiskBadgeLow {{
+    background-color: {p.success_subtle.hex()};
+    border: 1px solid {p.success.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeLow QLabel#RiskBadgeText {{
+    color: {p.success.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeMedium {{
+    background-color: {p.warning_subtle.hex()};
+    border: 1px solid {p.warning.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeMedium QLabel#RiskBadgeText {{
+    color: {p.warning.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeHigh {{
+    background-color: {p.danger_subtle.hex()};
+    border: 1px solid {p.danger.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeHigh QLabel#RiskBadgeText {{
+    color: {p.danger.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeNeutral {{
+    background-color: {p.surface_sunken.hex()};
+    border: 1px solid {p.border.hex()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeNeutral QLabel#RiskBadgeText {{
+    color: {p.text_secondary.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QLabel#DateRangeError {{
+    color: {p.danger.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_medium};
+    background: transparent;
+}}
+
 /* ── Toast Notification ── */
 QFrame#ToastFrame {{
     background-color: {p.surface_elevated.hex()};
@@ -866,7 +947,7 @@ QSplitter::handle:vertical {{
 }}
 
 /* ── Inputs, Lists, Text Views & Selectors ── */
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QDateEdit {{
     background-color: {p.surface.hex()};
     color: {p.text_primary.hex()};
     border: 1px solid {p.border_control.hex()};
@@ -877,11 +958,11 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
     selection-color: {p.text_primary.hex()};
 }}
 
-QLineEdit:hover, QComboBox:hover {{
+QLineEdit:hover, QComboBox:hover, QDateEdit:hover {{
     border-color: {p.primary.hex()};
 }}
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QDateEdit:focus {{
     border: {FOCUS.width}px solid {p.border_focus.hex()};
 }}
 
@@ -889,10 +970,42 @@ QPushButton:focus {{
     border: {FOCUS.width}px solid {p.border_focus.hex()};
 }}
 
-QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled {{
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QDateEdit:disabled {{
     background-color: {p.surface_sunken.hex()};
     color: {p.text_disabled.hex()};
     border-color: {p.border_subtle.hex()};
+}}
+
+QDateEdit {{
+    padding: {s.xs}px 6px {s.xs}px {s.sm + 2}px;
+}}
+
+QDateEdit::drop-down {{
+    border: none;
+    width: 22px;
+}}
+
+QCalendarWidget QWidget {{
+    background-color: {p.surface_elevated.hex()};
+    color: {p.text_primary.hex()};
+}}
+
+QCalendarWidget QToolButton {{
+    color: {p.text_primary.hex()};
+    background-color: transparent;
+    border-radius: {r.sm}px;
+    padding: 4px 8px;
+}}
+
+QCalendarWidget QToolButton:hover {{
+    background-color: {p.surface_hover.hex()};
+}}
+
+QCalendarWidget QAbstractItemView:enabled {{
+    background-color: {p.surface.hex()};
+    color: {p.text_primary.hex()};
+    selection-background-color: {p.primary.hex()};
+    selection-color: {p.text_on_primary.hex()};
 }}
 
 QTextBrowser {{

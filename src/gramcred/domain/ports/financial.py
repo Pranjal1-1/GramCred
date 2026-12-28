@@ -56,6 +56,15 @@ class TransactionRepository(Repository, ABC):
         ...
 
     @abstractmethod
+    def get_adjustment_links(
+        self,
+        enterprise_id: str,
+        tx_ids: list[str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """Return ``(reversed_by_map, replaced_by_map)`` for ``tx_ids`` in ``enterprise_id``."""
+        ...
+
+    @abstractmethod
     def list_for_enterprise(
         self,
         enterprise_id: str,
@@ -103,6 +112,7 @@ class TransactionRepository(Repository, ABC):
         self,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
         to_date: str | None = None,
@@ -110,12 +120,38 @@ class TransactionRepository(Repository, ABC):
         ...
 
     @abstractmethod
+    def aggregate_summaries_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> dict[str, FinancialSummary]:
+        ...
+
+    @abstractmethod
     def aggregate_monthly_flows(
         self,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
+        to_date: str | None = None,
+        max_months: int = 24,
+    ) -> list[MonthlyFlowBucket]:
+        ...
+
+    @abstractmethod
+    def aggregate_monthly_flows_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+        *,
+        account_id: str | None = None,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
         max_months: int = 24,
     ) -> list[MonthlyFlowBucket]:
         ...
@@ -126,6 +162,7 @@ class TransactionRepository(Repository, ABC):
         enterprise_ids: list[str],
         *,
         from_date: str | None = None,
+        to_date: str | None = None,
         limit: int = 8,
     ) -> list[Transaction]:
         ...

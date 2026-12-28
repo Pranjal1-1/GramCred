@@ -316,6 +316,8 @@ class MainWindow(QMainWindow):
         self._dashboard_page.add_enterprise_requested.connect(
             lambda: self._navigate_to("enterprises")
         )
+        self._dashboard_page.navigate_requested.connect(self._navigate_to)
+        self._enterprises_page.navigate_requested.connect(self._navigate_to)
         self._theme.theme_changed.connect(self._on_theme_changed)
         self._theme.theme_changed.connect(self._persist_theme_preference)
         self._event_bus.subscribe(AppEvent, self._on_app_event, owner=self)
@@ -425,7 +427,14 @@ class MainWindow(QMainWindow):
         self._enterprise_service = services.enterprises
         self._actor = actor
         self._db_executor.attach_connection(services.conn)
+        self._enterprises_page.set_event_bus(self._event_bus)
         self._financials_page.set_event_bus(self._event_bus)
+        self._forecasting_page.set_db_executor(self._db_executor)
+        self._forecasting_page.set_task_runner(self._task_runner)
+        self._forecasting_page.set_event_bus(self._event_bus)
+        self._risk_page.set_db_executor(self._db_executor)
+        self._risk_page.set_task_runner(self._task_runner)
+        self._risk_page.set_event_bus(self._event_bus)
         self._ai_page.set_db_executor(self._db_executor)
         self._update_user_display(actor)
         self._router.attach_context(eager_bind=eager_bind)

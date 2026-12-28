@@ -9,6 +9,7 @@ from gramcred.domain.entities.forecasting import (
     ForecastMetrics,
     ForecastPoint,
     ForecastRun,
+    ForecastRunMeta,
 )
 from gramcred.domain.ports.forecasting import ForecastRepository
 from gramcred.domain.value_objects import new_id
@@ -111,6 +112,48 @@ class SqliteForecastRepository(SqliteRepository, ForecastRepository):
                 (enterprise_id, bounded_limit),
             ).fetchall()
             return [self._build_run(r) for r in rows]
+
+    def get_latest_meta_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+    ) -> dict[str, ForecastRunMeta]:
+        """Return lightweight latest forecast run metadata without loading forecast points."""
+        unique_ids = list(dict.fromkeys(enterprise_ids))
+        if not unique_ids:
+            return {}
+        result: dict[str, ForecastRunMeta] = {}
+        chunk_size = 400
+        with connection_read(self._conn):
+            for start in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT id, enterprise_id, model_name, model_version, horizon_months, created_at
+                    FROM (
+                        SELECT id, enterprise_id, model_name, model_version, horizon_months, created_at,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY enterprise_id
+                                   ORDER BY created_at DESC, id DESC
+                               ) AS rn
+                        FROM forecast_runs
+                        WHERE enterprise_id IN ({placeholders})
+                    )
+                    WHERE rn = 1
+                    """,
+                    tuple(chunk),
+                ).fetchall()
+                for row in rows:
+                    eid = str(row["enterprise_id"])
+                    result[eid] = ForecastRunMeta(
+                        id=str(row["id"]),
+                        enterprise_id=eid,
+                        model_name=str(row["model_name"]),
+                        model_version=str(row["model_version"]),
+                        horizon_months=int(row["horizon_months"]),
+                        created_at=str(row["created_at"]),
+                    )
+        return result
 
     def _build_run(self, row: sqlite3.Row) -> ForecastRun:
         run_id = str(row["id"])

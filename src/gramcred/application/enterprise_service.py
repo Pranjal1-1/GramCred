@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ntpath
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import structlog
@@ -39,6 +39,16 @@ if TYPE_CHECKING:
     )
 
 logger = structlog.get_logger("gramcred.enterprise")
+
+
+@dataclass(frozen=True)
+class EnterprisePageResult:
+    """Bounded SQL-paginated enterprise query result with exact total count."""
+
+    items: tuple[Enterprise, ...]
+    total_count: int
+    page: int
+    page_size: int
 
 
 def _sanitize_filename(filename: str) -> str:
@@ -154,18 +164,67 @@ class EnterpriseService:
         search: str | None = None,
         status: EnterpriseStatus | None = None,
         sector: str | None = None,
+        sort: str = "name",
         limit: int = 100,
         offset: int = 0,
     ) -> list[Enterprise]:
-        """Search and filter enterprises with pagination."""
+        """Search and filter enterprises with deterministic sorting and pagination."""
         self._require_permission(actor, Permission.ENTERPRISE_READ)
         return self._enterprise_repo.list_enterprises(
             search=search,
             status=status,
             sector=sector,
+            sort=sort,
             limit=limit,
             offset=offset,
         )
+
+    def list_enterprises_page(
+        self,
+        actor: AuthenticatedContext,
+        *,
+        search: str | None = None,
+        status: EnterpriseStatus | None = None,
+        sector: str | None = None,
+        sort: str = "name",
+        page: int = 1,
+        page_size: int = 50,
+    ) -> EnterprisePageResult:
+        """Return one deterministically sorted SQL page plus exact filtered count."""
+        self._require_permission(actor, Permission.ENTERPRISE_READ)
+        bounded_size = max(1, min(int(page_size), 500))
+        total_count = self._enterprise_repo.count_enterprises(
+            search=search,
+            status=status,
+            sector=sector,
+        )
+        total_pages = 1 if total_count <= 0 else (total_count + bounded_size - 1) // bounded_size
+        clamped_page = max(1, min(int(page), total_pages))
+        offset = (clamped_page - 1) * bounded_size
+        items = self._enterprise_repo.list_enterprises(
+            search=search,
+            status=status,
+            sector=sector,
+            sort=sort,
+            limit=bounded_size,
+            offset=offset,
+        )
+        return EnterprisePageResult(
+            items=tuple(items),
+            total_count=total_count,
+            page=clamped_page,
+            page_size=bounded_size,
+        )
+
+    def count_by_status(self, actor: AuthenticatedContext) -> dict[str, int]:
+        """Return enterprise counts grouped by status value."""
+        self._require_permission(actor, Permission.ENTERPRISE_READ)
+        return self._enterprise_repo.count_by_status()
+
+    def list_sectors(self, actor: AuthenticatedContext) -> list[str]:
+        """Return distinct non-empty enterprise sectors sorted case-insensitively."""
+        self._require_permission(actor, Permission.ENTERPRISE_READ)
+        return self._enterprise_repo.list_sectors()
 
     def update_enterprise(
         self,

@@ -13,6 +13,7 @@ import json
 import math
 import random
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from gramcred.domain.entities.pipeline import (
 from gramcred.domain.value_objects import new_id, utc_now_iso
 
 if TYPE_CHECKING:
+    from gramcred.domain.entities.financial import Transaction
     from gramcred.domain.ports.financial import TransactionRepository
     from gramcred.domain.ports.pipeline import (
         CommodityConnector,
@@ -38,6 +40,23 @@ if TYPE_CHECKING:
     )
 
 logger = structlog.get_logger("gramcred.pipeline")
+
+
+@dataclass(frozen=True)
+class FeatureDatasetInputs:
+    """Immutable DTO carrying SQLite inputs from DbExecutor to TaskRunner."""
+
+    enterprise_id: str
+    location_key: str
+    commodity: str
+    start_date: str
+    end_date: str
+    version_tag: str
+    stale_flag: bool
+    transactions: tuple[Transaction, ...]
+    weather: tuple[WeatherObservation, ...]
+    commodities: tuple[CommodityObservation, ...]
+
 
 FEATURE_COLUMNS: tuple[str, ...] = (
     "month",
@@ -218,7 +237,7 @@ class DataPipelineService:
             logger.warning("pipeline.crop_unavailable", crop=crop)
             return 0, True
 
-    def build_feature_dataset(
+    def load_feature_inputs(
         self,
         *,
         enterprise_id: str,
@@ -228,21 +247,37 @@ class DataPipelineService:
         end_date: str,
         version_tag: str = "v1",
         stale_flag: bool = False,
-    ) -> FeatureDataset:
-        """Build and persist a deterministic, SHA-256-versioned monthly feature dataset."""
+    ) -> FeatureDatasetInputs:
+        """Read all SQLite inputs into an immutable DTO (DbExecutor lane only)."""
         txs = self._tx_repo.list_for_enterprise(
             enterprise_id,
             from_date=start_date,
             to_date=end_date,
             limit=5000,
         )
+        weather = self._obs_repo.list_weather(location_key, start_date, end_date)
+        commodities = self._obs_repo.list_commodities(commodity, start_date, end_date)
+        return FeatureDatasetInputs(
+            enterprise_id=enterprise_id,
+            location_key=location_key,
+            commodity=commodity,
+            start_date=start_date,
+            end_date=end_date,
+            version_tag=version_tag,
+            stale_flag=stale_flag,
+            transactions=tuple(txs),
+            weather=tuple(weather),
+            commodities=tuple(commodities),
+        )
+
+    @staticmethod
+    def compute_feature_dataset(inputs: FeatureDatasetInputs) -> FeatureDataset:
+        """Compute deterministic monthly feature rows and SHA-256 hash (pure CPU; zero SQLite)."""
+        txs = inputs.transactions
         reversed_ids = {t.reversal_of_id for t in txs if t.reversal_of_id is not None}
         effective = [
             t for t in txs if t.tx_type != TransactionType.REVERSAL and t.id not in reversed_ids
         ]
-
-        weather = self._obs_repo.list_weather(location_key, start_date, end_date)
-        commodities = self._obs_repo.list_commodities(commodity, start_date, end_date)
 
         income_by_m: dict[str, int] = defaultdict(int)
         expense_by_m: dict[str, int] = defaultdict(int)
@@ -261,13 +296,13 @@ class DataPipelineService:
             elif tx.tx_type == TransactionType.EXPENSE:
                 expense_by_m[m] += tx.amount_minor
 
-        for w in weather:
+        for w in inputs.weather:
             m = _month_key(w.observed_on)
             months.add(m)
             rain_by_m[m] += w.rainfall_mm
             tmax_by_m[m].append(w.temp_max_c)
 
-        for c in commodities:
+        for c in inputs.commodities:
             m = _month_key(c.observed_on)
             months.add(m)
             price_by_m[m].append(c.price_per_unit_minor)
@@ -290,34 +325,61 @@ class DataPipelineService:
                     "commodity_price_minor_avg": (
                         round(sum(price_vals) / len(price_vals)) if price_vals else 0
                     ),
-                    "data_stale": bool(stale_flag),
+                    "data_stale": bool(inputs.stale_flag),
                 }
             )
 
         digest = _canonical_dataset_sha256(rows)
-        dataset = FeatureDataset(
+        return FeatureDataset(
             id=new_id(),
-            enterprise_id=enterprise_id,
-            version_tag=version_tag,
+            enterprise_id=inputs.enterprise_id,
+            version_tag=inputs.version_tag,
             content_sha256=digest,
             row_count=len(rows),
-            period_start=start_date,
-            period_end=end_date,
+            period_start=inputs.start_date,
+            period_end=inputs.end_date,
             feature_columns=FEATURE_COLUMNS,
             rows=tuple(rows),
             metadata={
-                "location_key": location_key,
-                "commodity": commodity,
-                "data_stale": stale_flag,
+                "location_key": inputs.location_key,
+                "commodity": inputs.commodity,
+                "data_stale": inputs.stale_flag,
             },
             created_at=utc_now_iso(),
         )
+
+    def save_feature_dataset(self, dataset: FeatureDataset) -> FeatureDataset:
+        """Persist a computed ``FeatureDataset`` snapshot (DbExecutor lane only)."""
         self._dataset_repo.save(dataset)
         logger.info(
             "pipeline.dataset_built",
             dataset_id=dataset.id,
-            version_tag=version_tag,
-            rows=len(rows),
-            sha256=digest[:12],
+            version_tag=dataset.version_tag,
+            rows=dataset.row_count,
+            sha256=dataset.content_sha256[:12],
         )
         return dataset
+
+    def build_feature_dataset(
+        self,
+        *,
+        enterprise_id: str,
+        location_key: str,
+        commodity: str,
+        start_date: str,
+        end_date: str,
+        version_tag: str = "v1",
+        stale_flag: bool = False,
+    ) -> FeatureDataset:
+        """Build and persist a deterministic, SHA-256-versioned monthly feature dataset."""
+        inputs = self.load_feature_inputs(
+            enterprise_id=enterprise_id,
+            location_key=location_key,
+            commodity=commodity,
+            start_date=start_date,
+            end_date=end_date,
+            version_tag=version_tag,
+            stale_flag=stale_flag,
+        )
+        dataset = self.compute_feature_dataset(inputs)
+        return self.save_feature_dataset(dataset)

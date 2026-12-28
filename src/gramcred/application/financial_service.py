@@ -235,16 +235,68 @@ class FinancialService:
         actor: AuthenticatedContext,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
+        to_date: str | None = None,
         max_months: int = 24,
     ) -> list[MonthlyFlowBucket]:
         """Return bounded monthly integer minor-unit income/expense buckets."""
         self._require_permission(actor, Permission.FINANCIAL_READ)
         return self._tx_repo.aggregate_monthly_flows(
             enterprise_id,
+            account_id=account_id,
             currency=currency,
             from_date=from_date,
+            to_date=to_date,
+            max_months=max_months,
+        )
+
+    def get_adjustment_links(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_id: str,
+        tx_ids: list[str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """Return ``(reversed_by_map, replaced_by_map)`` for ``tx_ids``."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.get_adjustment_links(enterprise_id, tx_ids)
+
+    def get_summaries_batch(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_ids: list[str],
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> dict[str, FinancialSummary]:
+        """Return exact SQL-aggregated summaries for multiple enterprises in batched queries."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.aggregate_summaries_for_enterprises(
+            enterprise_ids,
+            currency=currency,
+            from_date=from_date,
+            to_date=to_date,
+        )
+
+    def get_monthly_flows_batch(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_ids: list[str],
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+        max_months: int = 24,
+    ) -> list[MonthlyFlowBucket]:
+        """Return bounded monthly integer minor-unit buckets across multiple enterprises."""
+        self._require_permission(actor, Permission.FINANCIAL_READ)
+        return self._tx_repo.aggregate_monthly_flows_for_enterprises(
+            enterprise_ids,
+            currency=currency,
+            from_date=from_date,
+            to_date=to_date,
             max_months=max_months,
         )
 
@@ -254,6 +306,7 @@ class FinancialService:
         enterprise_ids: list[str],
         *,
         from_date: str | None = None,
+        to_date: str | None = None,
         limit: int = 8,
     ) -> list[Transaction]:
         """Return bounded recent effective transactions across scoped enterprises."""
@@ -261,6 +314,7 @@ class FinancialService:
         return self._tx_repo.list_recent_effective(
             enterprise_ids,
             from_date=from_date,
+            to_date=to_date,
             limit=limit,
         )
 
@@ -390,7 +444,8 @@ class FinancialService:
         if original is None:
             raise TransactionNotFoundError(f"Transaction not found: {tx_id}")
 
-        reversal = self.reverse_transaction(actor, tx_id, reason=reason)
+        # Validate replacement fields BEFORE reversing so invalid input never leaves
+        # a partially completed reversal behind.
         corrected_minor = (
             parse_amount_minor(new_amount, allow_negative=False)
             if new_amount is not None
@@ -401,6 +456,7 @@ class FinancialService:
             if new_occurred_on is not None
             else original.occurred_on
         )
+        reversal = self.reverse_transaction(actor, tx_id, reason=reason)
         replacement = Transaction(
             id=new_id(),
             enterprise_id=original.enterprise_id,
@@ -537,6 +593,7 @@ class FinancialService:
         actor: AuthenticatedContext,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
         to_date: str | None = None,
@@ -545,6 +602,7 @@ class FinancialService:
         self._require_permission(actor, Permission.FINANCIAL_READ)
         return self._tx_repo.aggregate_summary(
             enterprise_id,
+            account_id=account_id,
             currency=currency,
             from_date=from_date,
             to_date=to_date,

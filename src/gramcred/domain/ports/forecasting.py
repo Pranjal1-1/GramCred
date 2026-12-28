@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from gramcred.domain.ports import Repository
 
 if TYPE_CHECKING:
-    from gramcred.domain.entities.forecasting import ForecastPoint, ForecastRun
+    from gramcred.domain.entities.forecasting import ForecastPoint, ForecastRun, ForecastRunMeta
 
 
 class ForecastModel(ABC):
@@ -48,6 +48,14 @@ class ForecastRepository(Repository, ABC):
 
     @abstractmethod
     def list_runs(self, enterprise_id: str, *, limit: int = 50) -> list[ForecastRun]:
+        ...
+
+    @abstractmethod
+    def get_latest_meta_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+    ) -> dict[str, ForecastRunMeta]:
+        """Return lightweight latest forecast metadata per enterprise ID."""
         ...
 
 

@@ -50,8 +50,21 @@ class ForecastRun:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class ForecastRunMeta:
+    """Lightweight metadata summary of a forecast run without loading point rows."""
+
+    id: str
+    enterprise_id: str
+    model_name: str
+    model_version: str
+    horizon_months: int
+    created_at: str
+
+
 __all__ = [
     "ForecastMetrics",
     "ForecastPoint",
     "ForecastRun",
+    "ForecastRunMeta",
 ]

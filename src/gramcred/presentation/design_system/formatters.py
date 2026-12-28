@@ -27,17 +27,30 @@ def format_currency(amount_minor: int | float, currency: str = "INR", *, signed:
 
 
 def format_compact_currency(amount_minor: int | float, currency: str = "INR") -> str:
-    """Format large currency amounts compactly for chart axes (e.g., ``INR 1.2L`` / ``45k``)."""
+    """Format large currency amounts compactly for chart axes.
+
+    Uses Indian numbering suffixes (``k``, ``L``, ``Cr``) for ``INR`` and
+    international suffixes (``k``, ``M``, ``B``) for other currencies.
+    """
+    ccy = currency.strip().upper() or "INR"
     val = float(minor_to_decimal(round(amount_minor)))
     sign = "-" if val < 0 else ""
     mag = abs(val)
-    if mag >= 10_000_000:
-        return f"{sign}{currency} {mag / 10_000_000:.1f}Cr"
-    if mag >= 100_000:
-        return f"{sign}{currency} {mag / 100_000:.1f}L"
+    if ccy == "INR":
+        if mag >= 10_000_000:
+            return f"{sign}{ccy} {mag / 10_000_000:.1f}Cr"
+        if mag >= 100_000:
+            return f"{sign}{ccy} {mag / 100_000:.1f}L"
+        if mag >= 1_000:
+            return f"{sign}{ccy} {mag / 1_000:.1f}k"
+        return f"{sign}{ccy} {mag:,.0f}"
+    if mag >= 1_000_000_000:
+        return f"{sign}{ccy} {mag / 1_000_000_000:.1f}B"
+    if mag >= 1_000_000:
+        return f"{sign}{ccy} {mag / 1_000_000:.1f}M"
     if mag >= 1_000:
-        return f"{sign}{currency} {mag / 1_000:.1f}k"
-    return f"{sign}{currency} {mag:,.0f}"
+        return f"{sign}{ccy} {mag / 1_000:.1f}k"
+    return f"{sign}{ccy} {mag:,.0f}"
 
 
 def format_datetime_human(iso_ts: str, *, include_time: bool = True) -> str:

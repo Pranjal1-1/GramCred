@@ -1,6 +1,9 @@
 """GramCred design system — tokens, theme, elevation, infrastructure, and components."""
 
 from gramcred.presentation.design_system.components.data_table import ColumnDef, DataTable
+from gramcred.presentation.design_system.components.date_range_picker import DateRangePicker
+from gramcred.presentation.design_system.components.financial_value import FinancialValue
+from gramcred.presentation.design_system.components.risk_badge import RiskBadge
 from gramcred.presentation.design_system.db_executor import DbExecutor
 from gramcred.presentation.design_system.elevation import (
     ElevationLevel,
@@ -41,9 +44,12 @@ __all__ = [
     "AppEventBus",
     "ColumnDef",
     "DataTable",
+    "DateRangePicker",
     "DbExecutor",
     "ElevationLevel",
+    "FinancialValue",
     "GramCredStyle",
+    "RiskBadge",
     "TaskRunner",
     "ThemeEngine",
     "ThemeMode",

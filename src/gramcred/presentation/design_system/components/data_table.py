@@ -20,7 +20,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -57,6 +57,7 @@ class ColumnDef[T]:
     sort_value: Callable[[T], Any] | None = None
     alignment: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft
     foreground: Callable[[T, ColorPalette], str | None] | None = None
+    icon: Callable[[T, ColorPalette], QIcon | None] | None = None
     tooltip: Callable[[T], str] | None = None
     tabular_numerals: bool = False
     stretch: bool = False
@@ -133,6 +134,8 @@ class TypedTableModel[T](QAbstractTableModel):
         if role == int(Qt.ItemDataRole.ForegroundRole) and col.foreground is not None:
             hex_color = col.foreground(row, self._palette)
             return QColor(hex_color) if hex_color else None
+        if role == int(Qt.ItemDataRole.DecorationRole) and col.icon is not None:
+            return col.icon(row, self._palette)
         if role == int(Qt.ItemDataRole.ToolTipRole) and col.tooltip is not None:
             tip = col.tooltip(row)
             return tip or None
@@ -155,7 +158,14 @@ class TypedTableModel[T](QAbstractTableModel):
         if self._rows and self._columns:
             top_left = self.index(0, 0)
             bottom_right = self.index(len(self._rows) - 1, len(self._columns) - 1)
-            self.dataChanged.emit(top_left, bottom_right, [int(Qt.ItemDataRole.ForegroundRole)])
+            self.dataChanged.emit(
+                top_left,
+                bottom_right,
+                [
+                    int(Qt.ItemDataRole.ForegroundRole),
+                    int(Qt.ItemDataRole.DecorationRole),
+                ],
+            )
 
 
 class SortProxyModel(QSortFilterProxyModel):
@@ -228,12 +238,14 @@ class DataTable[T](QWidget):
 
         self._view = QTableView()
         self._view.setAccessibleName(accessible_name)
+        self._view.setSortingEnabled(False)
         self._view.setModel(self._proxy)
         self._view.verticalHeader().setVisible(False)
         self._view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._view.setAlternatingRowColors(True)
+        self._view.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self._view.setSortingEnabled(True)
         self._view.activated.connect(self._on_activated)
         sel = self._view.selectionModel()
@@ -344,6 +356,13 @@ class DataTable[T](QWidget):
         if not indexes:
             return None
         src = self._proxy.mapToSource(indexes[0])
+        return self._model.row_at(src.row())
+
+    def row_at_view(self, view_row: int) -> T | None:
+        """Return the domain row displayed at ``view_row`` after proxy sorting."""
+        if view_row < 0 or view_row >= self._proxy.rowCount():
+            return None
+        src = self._proxy.mapToSource(self._proxy.index(view_row, 0))
         return self._model.row_at(src.row())
 
     def apply_theme(self, palette: ColorPalette) -> None:

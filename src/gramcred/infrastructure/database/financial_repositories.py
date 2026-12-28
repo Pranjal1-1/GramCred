@@ -179,6 +179,48 @@ class SqliteTransactionRepository(SqliteRepository, TransactionRepository):
             ).fetchone()
         return self._row_to_tx(row) if row is not None else None
 
+    def get_adjustment_links(
+        self,
+        enterprise_id: str,
+        tx_ids: list[str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """Return ``(reversed_by_map, replaced_by_map)`` scoped to ``enterprise_id``."""
+        unique_ids = list(dict.fromkeys(tx_ids))
+        if not unique_ids:
+            return {}, {}
+        reversed_by: dict[str, str] = {}
+        replaced_by: dict[str, str] = {}
+        chunk_size = 400
+        with connection_read(self._conn):
+            for start in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in chunk)
+                rev_rows = self._conn.execute(
+                    f"""
+                    SELECT reversal_of_id, id
+                    FROM transactions
+                    WHERE enterprise_id = ?
+                      AND reversal_of_id IN ({placeholders})
+                    """,
+                    (enterprise_id, *chunk),
+                ).fetchall()
+                for row in rev_rows:
+                    reversed_by[str(row["reversal_of_id"])] = str(row["id"])
+
+                repl_rows = self._conn.execute(
+                    f"""
+                    SELECT json_extract(metadata_json, '$.replaces_transaction_id') AS orig_id, id
+                    FROM transactions
+                    WHERE enterprise_id = ?
+                      AND json_extract(metadata_json, '$.replaces_transaction_id') IN ({placeholders})
+                    """,
+                    (enterprise_id, *chunk),
+                ).fetchall()
+                for row in repl_rows:
+                    if row["orig_id"] is not None:
+                        replaced_by[str(row["orig_id"])] = str(row["id"])
+        return reversed_by, replaced_by
+
     def list_for_enterprise(
         self,
         enterprise_id: str,
@@ -335,6 +377,7 @@ class SqliteTransactionRepository(SqliteRepository, TransactionRepository):
         self,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
         to_date: str | None = None,
@@ -348,6 +391,9 @@ class SqliteTransactionRepository(SqliteRepository, TransactionRepository):
             "WHERE reversal_of_id IS NOT NULL AND enterprise_id = ?)",
         ]
         params: list[object] = [enterprise_id, currency, enterprise_id]
+        if account_id is not None:
+            clauses.append("account_id = ?")
+            params.append(account_id)
         if from_date is not None:
             clauses.append("occurred_on >= ?")
             params.append(from_date)
@@ -395,63 +441,192 @@ class SqliteTransactionRepository(SqliteRepository, TransactionRepository):
             transaction_count=tx_count,
         )
 
+    def aggregate_summaries_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+        *,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> dict[str, FinancialSummary]:
+        """Compute exact integer minor-unit summaries across enterprises in batched SQL."""
+        unique_ids = list(dict.fromkeys(enterprise_ids))
+        if not unique_ids:
+            return {}
+
+        result: dict[str, FinancialSummary] = {
+            eid: FinancialSummary(
+                enterprise_id=eid,
+                currency=currency,
+                total_income_minor=0,
+                total_expense_minor=0,
+                net_cash_flow_minor=0,
+                total_receivable_minor=0,
+                total_payable_minor=0,
+                total_loan_disbursed_minor=0,
+                total_repayment_minor=0,
+                outstanding_loan_minor=0,
+                transaction_count=0,
+            )
+            for eid in unique_ids
+        }
+        chunk_size = 400
+        with connection_read(self._conn):
+            for start in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in chunk)
+                clauses = [
+                    f"enterprise_id IN ({placeholders})",
+                    "currency = ?",
+                    "tx_type != 'reversal'",
+                    f"id NOT IN (SELECT reversal_of_id FROM transactions "
+                    f"WHERE reversal_of_id IS NOT NULL AND enterprise_id IN ({placeholders}))",
+                ]
+                params: list[object] = [*chunk, currency, *chunk]
+                if from_date is not None:
+                    clauses.append("occurred_on >= ?")
+                    params.append(from_date)
+                if to_date is not None:
+                    clauses.append("occurred_on <= ?")
+                    params.append(to_date)
+                where_sql = " AND ".join(clauses)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT
+                        enterprise_id,
+                        COUNT(*) AS tx_count,
+                        COALESCE(SUM(CASE WHEN tx_type = 'income' THEN amount_minor ELSE 0 END), 0) AS inc,
+                        COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN amount_minor ELSE 0 END), 0) AS exp,
+                        COALESCE(SUM(CASE WHEN tx_type = 'receivable' THEN amount_minor ELSE 0 END), 0) AS recv,
+                        COALESCE(SUM(CASE WHEN tx_type = 'payable' THEN amount_minor ELSE 0 END), 0) AS pay,
+                        COALESCE(SUM(CASE WHEN tx_type = 'loan_disbursement' THEN amount_minor ELSE 0 END), 0) AS disb,
+                        COALESCE(SUM(CASE WHEN tx_type = 'repayment' THEN amount_minor ELSE 0 END), 0) AS rep
+                    FROM transactions
+                    WHERE {where_sql}
+                    GROUP BY enterprise_id
+                    """,
+                    tuple(params),
+                ).fetchall()
+                for row in rows:
+                    eid = str(row["enterprise_id"])
+                    income = int(row["inc"])
+                    expense = int(row["exp"])
+                    disbursed = int(row["disb"])
+                    repaid = int(row["rep"])
+                    result[eid] = FinancialSummary(
+                        enterprise_id=eid,
+                        currency=currency,
+                        total_income_minor=income,
+                        total_expense_minor=expense,
+                        net_cash_flow_minor=income - expense,
+                        total_receivable_minor=int(row["recv"]),
+                        total_payable_minor=int(row["pay"]),
+                        total_loan_disbursed_minor=disbursed,
+                        total_repayment_minor=repaid,
+                        outstanding_loan_minor=max(0, disbursed - repaid),
+                        transaction_count=int(row["tx_count"]),
+                    )
+        return result
+
     def aggregate_monthly_flows(
         self,
         enterprise_id: str,
         *,
+        account_id: str | None = None,
         currency: str = "INR",
         from_date: str | None = None,
+        to_date: str | None = None,
         max_months: int = 24,
     ) -> list[MonthlyFlowBucket]:
         """Return bounded monthly integer minor-unit income/expense buckets."""
+        return self.aggregate_monthly_flows_for_enterprises(
+            [enterprise_id],
+            account_id=account_id,
+            currency=currency,
+            from_date=from_date,
+            to_date=to_date,
+            max_months=max_months,
+        )
+
+    def aggregate_monthly_flows_for_enterprises(
+        self,
+        enterprise_ids: list[str],
+        *,
+        account_id: str | None = None,
+        currency: str = "INR",
+        from_date: str | None = None,
+        to_date: str | None = None,
+        max_months: int = 24,
+    ) -> list[MonthlyFlowBucket]:
+        """Return bounded monthly integer minor-unit income/expense buckets across enterprises."""
+        unique_ids = list(dict.fromkeys(enterprise_ids))
+        if not unique_ids:
+            return []
         bounded_months = max(1, min(int(max_months), 120))
-        clauses = [
-            "enterprise_id = ?",
-            "currency = ?",
-            "tx_type != 'reversal'",
-            "id NOT IN (SELECT reversal_of_id FROM transactions "
-            "WHERE reversal_of_id IS NOT NULL AND enterprise_id = ?)",
-        ]
-        params: list[object] = [enterprise_id, currency, enterprise_id]
-        if from_date is not None:
-            clauses.append("occurred_on >= ?")
-            params.append(from_date)
-        where_sql = " AND ".join(clauses)
+        totals: dict[str, list[int]] = {}
+        chunk_size = 400
         with connection_read(self._conn):
-            rows = self._conn.execute(
-                f"""
-                SELECT
-                    SUBSTR(occurred_on, 1, 7) AS ym,
-                    COALESCE(SUM(CASE WHEN tx_type = 'income' THEN amount_minor ELSE 0 END), 0) AS inc,
-                    COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN amount_minor ELSE 0 END), 0) AS exp,
-                    COALESCE(SUM(CASE WHEN tx_type = 'income' THEN 1 ELSE 0 END), 0) AS inc_cnt,
-                    COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN 1 ELSE 0 END), 0) AS exp_cnt
-                FROM transactions
-                WHERE {where_sql}
-                GROUP BY ym
-                ORDER BY ym DESC
-                LIMIT ?
-                """,
-                (*params, bounded_months),
-            ).fetchall()
-        buckets = [
+            for start in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in chunk)
+                clauses = [
+                    f"enterprise_id IN ({placeholders})",
+                    "currency = ?",
+                    "tx_type != 'reversal'",
+                    f"id NOT IN (SELECT reversal_of_id FROM transactions "
+                    f"WHERE reversal_of_id IS NOT NULL AND enterprise_id IN ({placeholders}))",
+                ]
+                params: list[object] = [*chunk, currency, *chunk]
+                if account_id is not None:
+                    clauses.append("account_id = ?")
+                    params.append(account_id)
+                if from_date is not None:
+                    clauses.append("occurred_on >= ?")
+                    params.append(from_date)
+                if to_date is not None:
+                    clauses.append("occurred_on <= ?")
+                    params.append(to_date)
+                where_sql = " AND ".join(clauses)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT
+                        SUBSTR(occurred_on, 1, 7) AS ym,
+                        COALESCE(SUM(CASE WHEN tx_type = 'income' THEN amount_minor ELSE 0 END), 0) AS inc,
+                        COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN amount_minor ELSE 0 END), 0) AS exp,
+                        COALESCE(SUM(CASE WHEN tx_type = 'income' THEN 1 ELSE 0 END), 0) AS inc_cnt,
+                        COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN 1 ELSE 0 END), 0) AS exp_cnt
+                    FROM transactions
+                    WHERE {where_sql}
+                    GROUP BY ym
+                    """,
+                    tuple(params),
+                ).fetchall()
+                for r in rows:
+                    ym = str(r["ym"])
+                    acc = totals.setdefault(ym, [0, 0, 0, 0])
+                    acc[0] += int(r["inc"])
+                    acc[1] += int(r["exp"])
+                    acc[2] += int(r["inc_cnt"])
+                    acc[3] += int(r["exp_cnt"])
+
+        periods = sorted(totals.keys())[-bounded_months:]
+        return [
             MonthlyFlowBucket(
-                period=str(r["ym"]),
-                income_minor=int(r["inc"]),
-                expense_minor=int(r["exp"]),
-                income_count=int(r["inc_cnt"]),
-                expense_count=int(r["exp_cnt"]),
+                period=ym,
+                income_minor=totals[ym][0],
+                expense_minor=totals[ym][1],
+                income_count=totals[ym][2],
+                expense_count=totals[ym][3],
             )
-            for r in rows
+            for ym in periods
         ]
-        buckets.reverse()
-        return buckets
 
     def list_recent_effective(
         self,
         enterprise_ids: list[str],
         *,
         from_date: str | None = None,
+        to_date: str | None = None,
         limit: int = 8,
     ) -> list[Transaction]:
         """Return bounded recent effective transactions across ``enterprise_ids``."""
@@ -469,6 +644,9 @@ class SqliteTransactionRepository(SqliteRepository, TransactionRepository):
         if from_date is not None:
             clauses.append("occurred_on >= ?")
             params.append(from_date)
+        if to_date is not None:
+            clauses.append("occurred_on <= ?")
+            params.append(to_date)
         where_sql = " AND ".join(clauses)
         with connection_read(self._conn):
             rows = self._conn.execute(

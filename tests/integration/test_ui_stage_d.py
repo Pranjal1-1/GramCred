@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 
 from gramcred.domain.entities.financial import AccountType, TransactionType
@@ -125,6 +126,7 @@ class TestStageDPages:
                 fp._horizon_combo.setCurrentIndex(i)
                 break
         fp._run_forecast()
+        qtbot.waitUntil(lambda: not fp.is_running, timeout=5000)
         assert fp._table.rowCount() == 6
         assert fp._history_list.count() == 1
         assert "6 Months" in fp._kpi_cards["horizon"]._value.text()
@@ -139,13 +141,15 @@ class TestStageDPages:
                     rp._enterprise_combo.setCurrentIndex(i)
                     break
             rp._run_assessment()
+            qtbot.waitUntil(lambda: not rp.is_running, timeout=5000)
         assert rp._comp_table.rowCount() == 2
         assert rp._factors_table.rowCount() >= 1
         # Verify zero raw "minor" integer leaks in observed evidence
         for row_idx in range(rp._factors_table.rowCount()):
-            cell = rp._factors_table.item(row_idx, 4)
-            assert cell is not None
-            assert "minor" not in cell.text().lower()
+            idx = rp._factors_table.model.index(row_idx, 4)
+            cell_text = rp._factors_table.model.data(idx, Qt.ItemDataRole.DisplayRole)
+            assert isinstance(cell_text, str)
+            assert "minor" not in cell_text.lower()
         # Filter comparison table by Medium Risk (Beta Spices scores 60/100 without a loan)
         for i in range(rp._band_filter.count()):
             if rp._band_filter.itemData(i) == "medium":

@@ -12,8 +12,10 @@ import platform
 import sys
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QPainter, QPaintEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -36,9 +39,9 @@ from gramcred.presentation.design_system.components.widgets import (
     SectionCard,
     StatusBadge,
 )
+from gramcred.presentation.design_system.icons import svg_icon
 from gramcred.presentation.design_system.theme import ThemeEngine, ThemeMode
 from gramcred.presentation.design_system.tokens import (
-    LIGHT_PALETTE,
     SPACING,
     TYPOGRAPHY,
     ColorPalette,
@@ -50,6 +53,73 @@ if TYPE_CHECKING:
     from gramcred.presentation.services import AppServices
 
 
+class _ElidedPathLabel(QLabel):
+    """Single-line middle-elided path label that never collapses QFormLayout.
+
+    ``text()`` always returns the full un-elided path for tests, clipboard copy,
+    and programmatic inspection, while ``paintEvent`` middle-elides the visible
+    rendering to fit the current width with zero clipping or awkward wrapping.
+    """
+
+    def __init__(self, text: str = "-", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setObjectName("MonoLabel")
+        self.setWordWrap(False)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName("Backup directory")
+        self._sync_metadata(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802 (Qt override)
+        super().setText(text)
+        self._sync_metadata(text)
+        self.updateGeometry()
+        self.update()
+
+    def _sync_metadata(self, text: str) -> None:
+        has_path = bool(text) and text != "-"
+        self.setToolTip(text if has_path else "")
+        self.setAccessibleDescription(text if has_path else "No backup directory configured")
+
+    def elided_text(self) -> str:
+        """Return the middle-elided string computed for the current widget width."""
+        available = max(0, self.contentsRect().width())
+        if available <= 0:
+            return self.text()
+        return self.fontMetrics().elidedText(
+            self.text(),
+            Qt.TextElideMode.ElideMiddle,
+            available,
+        )
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        return QSize(0, self.fontMetrics().height() + 4)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt override)
+        fm = self.fontMetrics()
+        preferred_w = min(fm.horizontalAdvance(self.text()), 480)
+        return QSize(preferred_w, fm.height() + 4)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
+        del event
+        painter = QPainter(self)
+        try:
+            painter.setFont(self.font())
+            painter.setPen(self.palette().color(self.foregroundRole()))
+            rect = self.contentsRect()
+            shown = self.fontMetrics().elidedText(
+                self.text(),
+                Qt.TextElideMode.ElideMiddle,
+                max(0, rect.width()),
+            )
+            painter.drawText(
+                rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                shown,
+            )
+        finally:
+            painter.end()
+
+
 class SettingsPage(QWidget):
     """Application appearance, security, backup/recovery, AI privacy, and app info."""
 
@@ -58,7 +128,7 @@ class SettingsPage(QWidget):
         self._theme = theme
         self._services: AppServices | None = None
         self._actor: AuthenticatedContext | None = None
-        self._palette: ColorPalette = LIGHT_PALETTE
+        self._palette: ColorPalette = theme.palette
         self._setup_ui()
 
     def apply_theme(self, palette: ColorPalette) -> None:
@@ -68,6 +138,8 @@ class SettingsPage(QWidget):
         self._credentials_banner.apply_theme(palette)
         self._rotation_banner.apply_theme(palette)
         self._ai_privacy_banner.apply_theme(palette)
+        self._copy_backup_dir_btn.setIcon(svg_icon("copy", palette.text_primary.hex(), size=14))
+        self._backup_dir_label.update()
 
     def bind(self, services: AppServices, actor: AuthenticatedContext) -> None:
         self._services = services
@@ -172,17 +244,31 @@ class SettingsPage(QWidget):
         )
         bkp_form = QFormLayout()
         bkp_form.setSpacing(SPACING.sm)
-        self._backup_dir_label = QLabel("-")
-        self._backup_dir_label.setObjectName("MonoLabel")
-        self._backup_dir_label.setWordWrap(True)
-        self._backup_dir_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        bkp_form.addRow("Backup Directory", self._backup_dir_label)
+        bkp_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        path_row = QHBoxLayout()
+        path_row.setContentsMargins(0, 0, 0, 0)
+        path_row.setSpacing(SPACING.sm)
+        self._backup_dir_label = _ElidedPathLabel("-")
+        path_row.addWidget(self._backup_dir_label, 1)
+
+        self._copy_backup_dir_btn = QPushButton("Copy")
+        self._copy_backup_dir_btn.setObjectName("SecondaryButton")
+        self._copy_backup_dir_btn.setIcon(svg_icon("copy", self._palette.text_primary.hex(), size=14))
+        self._copy_backup_dir_btn.setIconSize(QSize(14, 14))
+        self._copy_backup_dir_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._copy_backup_dir_btn.setAccessibleName("Copy backup directory path")
+        self._copy_backup_dir_btn.setToolTip("Copy full backup directory path to clipboard")
+        self._copy_backup_dir_btn.setEnabled(False)
+        self._copy_backup_dir_btn.clicked.connect(self._copy_backup_dir)
+        path_row.addWidget(self._copy_backup_dir_btn, 0)
+        bkp_form.addRow("Backup Directory", path_row)
         bkp_card.body_layout.addLayout(bkp_form)
 
         bkp_hint = QLabel(
             "To create and verify encrypted local backups, open Administration -> Backups."
         )
         bkp_hint.setObjectName("MutedLabel")
+        bkp_hint.setWordWrap(True)
         bkp_hint.setStyleSheet(f"font-size: {TYPOGRAPHY.size_xs}px;")
         bkp_card.body_layout.addWidget(bkp_hint)
 
@@ -271,6 +357,8 @@ class SettingsPage(QWidget):
 
         if self._services is not None:
             self._backup_dir_label.setText(str(self._services.data_dir / "backups"))
+            self._copy_backup_dir_btn.setEnabled(True)
+            self._copy_backup_dir_btn.setText("Copy")
             schema_v = get_schema_version(self._services.conn)
             self._schema_label.setText(f"v{schema_v} (latest: v{LATEST_SCHEMA_VERSION})")
 
@@ -284,6 +372,8 @@ class SettingsPage(QWidget):
                 self._ai_status_badge.set_tone("danger", "Model Unavailable")
         else:
             self._backup_dir_label.setText("-")
+            self._copy_backup_dir_btn.setEnabled(False)
+            self._copy_backup_dir_btn.setText("Copy")
             self._ai_provider_label.setText("Sign in required")
 
         if self._services is None or self._services.key_manager is None:
@@ -305,6 +395,19 @@ class SettingsPage(QWidget):
         self._retained_label.setText(str(len(km.list_key_ids())))
         self._rotate_btn.setEnabled(True)
         self._vault_badge.set_tone("success", "AES-256-GCM Active")
+
+    def _copy_backup_dir(self) -> None:
+        full_path = self._backup_dir_label.text()
+        if not full_path or full_path == "-":
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(full_path)
+            self._copy_backup_dir_btn.setText("Copied")
+            QTimer.singleShot(1800, self, self._reset_copy_backup_dir_btn)
+
+    def _reset_copy_backup_dir_btn(self) -> None:
+        self._copy_backup_dir_btn.setText("Copy")
 
     def _on_theme_changed(self) -> None:
         raw = str(self._theme_combo.currentData() or ThemeMode.SYSTEM.value)

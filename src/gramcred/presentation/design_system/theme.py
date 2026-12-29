@@ -9,6 +9,8 @@ button variants) so both themes achieve equal contrast and polish.
 from __future__ import annotations
 
 from enum import Enum
+from importlib import import_module
+from typing import Any, cast
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
@@ -78,14 +80,19 @@ class ThemeEngine(QObject):
 
     def _detect_system_theme(self) -> ColorPalette:
         try:
-            import winreg
-
+            # winreg is only available on Windows and its attributes are not
+            # exposed by mypy's cross-platform typeshed view. Resolve it
+            # dynamically so Linux CI can type-check this module while
+            # preserving native Windows registry behavior.
+            winreg = cast(Any, import_module("winreg"))
             key = winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                r"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
             )
-            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-            winreg.CloseKey(key)
+            try:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            finally:
+                winreg.CloseKey(key)
             return LIGHT_PALETTE if value == 1 else DARK_PALETTE
         except Exception:
             return LIGHT_PALETTE

@@ -87,7 +87,7 @@ class ThemeEngine(QObject):
             winreg = cast("Any", import_module("winreg"))
             key = winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER,
-                r"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             )
             try:
                 value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")

@@ -1,5 +1,7 @@
 # UTF-8
 # Windows PE Version Resource for GramCred.exe (used by PyInstaller)
+# NOTE: Authoritative version source is pyproject.toml ([project].version).
+# Keep FileVersion/ProductVersion synchronized until release automation generates this file.
 VSVersionInfo(
   ffi=FixedFileInfo(
     filevers=(0, 1, 0, 0),
@@ -24,7 +26,7 @@ VSVersionInfo(
             StringStruct("LegalCopyright", "Copyright (c) 2026 GramCred. Proprietary."),
             StringStruct("OriginalFilename", "GramCred.exe"),
             StringStruct("ProductName", "GramCred"),
-            StringStruct("ProductVersion", "0.1.0-dev"),
+            StringStruct("ProductVersion", "0.1.0"),
           ],
         )
       ]

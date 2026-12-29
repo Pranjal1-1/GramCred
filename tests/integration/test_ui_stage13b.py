@@ -227,10 +227,17 @@ class TestStage13BUiIntegration:
         assert not window._dashboard_page._kpi_container.isHidden()
         assert window._dashboard_page._cards["active_enterprises"]._value.text() == "1 / 1"
         assert "3,500.00" in window._dashboard_page._cards["total_income"]._value.text()
+
+        # Verify lazy first-visit binding populates each page on navigation.
+        window._navigate_to("enterprises")
         assert window._enterprises_page._table.rowCount() == 1
+        window._navigate_to("financials")
         assert window._financials_page._table.rowCount() == 1
+        window._navigate_to("forecasting")
         assert window._forecasting_page._table.rowCount() == 3
+        window._navigate_to("reports")
         assert window._reports_page._table.rowCount() == 1
+        window._navigate_to("admin")
         assert window._admin_page._backups_table.rowCount() == 1
         assert "schema_version" in window._admin_page._diag_view.toPlainText()
         assert "Sunrise Dairy" not in window._admin_page._diag_view.toPlainText()

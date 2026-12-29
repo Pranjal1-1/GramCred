@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from gramcred.application.analytics_service import ReportSnapshot
 from gramcred.domain.entities.identity import AuthorizationError
+from gramcred.infrastructure.database.engine import connection_read
 from gramcred.presentation.design_system.charts import RiskDonutChart
 from gramcred.presentation.design_system.components.empty_state import EmptyState
 from gramcred.presentation.design_system.components.page_header import PageHeader
@@ -221,14 +222,15 @@ class ReportsPage(QWidget):
             self._empty.show()
             return
 
-        rows = self._services.conn.execute(
-            """
-            SELECT id, report_type, title, content_sha256, payload_json, created_by, created_at
-            FROM reports
-            ORDER BY created_at DESC
-            LIMIT 50
-            """
-        ).fetchall()
+        with connection_read(self._services.conn):
+            rows = self._services.conn.execute(
+                """
+                SELECT id, report_type, title, content_sha256, payload_json, created_by, created_at
+                FROM reports
+                ORDER BY created_at DESC
+                LIMIT 50
+                """
+            ).fetchall()
         self._reports = [
             ReportSnapshot(
                 id=str(r["id"]),

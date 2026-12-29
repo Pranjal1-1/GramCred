@@ -85,4 +85,6 @@ class TestEnterprisesPage:
 
         page._search_edit.setText("spices")
         assert page._table.rowCount() == 1
-        assert page._table.item(0, 0).text() == "ENT-101"  # type: ignore[union-attr]
+        row_ent = page._table.model.row_at(0)
+        assert row_ent is not None
+        assert row_ent.code == "ENT-101"

@@ -2,9 +2,11 @@
 ; Keeps application binaries strictly separate from user financial data in
 ; %LOCALAPPDATA%\GramCred across install, upgrade, and uninstall.
 
+; NOTE: Authoritative version source is pyproject.toml ([project].version).
+; Keep MyAppVersion/MyAppDisplayVersion synchronized until release automation passes /DMyAppVersion.
 #define MyAppName "GramCred"
 #define MyAppVersion "0.1.0"
-#define MyAppDisplayVersion "0.1.0-dev"
+#define MyAppDisplayVersion "0.1.0"
 #define MyAppPublisher "GramCred"
 #define MyAppExeName "GramCred.exe"
 #define MyAppDescription "GramCred Financial Intelligence Desktop"

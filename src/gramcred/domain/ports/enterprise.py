@@ -47,10 +47,11 @@ class EnterpriseRepository(Repository, ABC):
         search: str | None = None,
         status: EnterpriseStatus | None = None,
         sector: str | None = None,
+        sort: str = "name",
         limit: int = 100,
         offset: int = 0,
     ) -> list[Enterprise]:
-        """Search and filter enterprises with pagination."""
+        """Search and filter enterprises with deterministic sorting and pagination."""
         ...
 
     @abstractmethod
@@ -62,6 +63,16 @@ class EnterpriseRepository(Repository, ABC):
         sector: str | None = None,
     ) -> int:
         """Count enterprises matching the given filters."""
+        ...
+
+    @abstractmethod
+    def count_by_status(self) -> dict[str, int]:
+        """Return exact enterprise counts grouped by status value."""
+        ...
+
+    @abstractmethod
+    def list_sectors(self) -> list[str]:
+        """Return distinct non-empty enterprise sectors ordered case-insensitively."""
         ...
 
     @abstractmethod

@@ -22,6 +22,7 @@ from gramcred.domain.value_objects import new_id, utc_now_iso
 
 if TYPE_CHECKING:
     from gramcred.domain.entities.identity import AuthenticatedContext
+    from gramcred.domain.entities.pipeline import FeatureDataset
     from gramcred.domain.ports import AuditLogger
     from gramcred.domain.ports.pipeline import FeatureDatasetRepository
     from gramcred.domain.ports.risk import RiskAssessmentRepository, RiskClassifier
@@ -47,19 +48,28 @@ class RiskService:
         self._thresholds = thresholds or RiskThresholds()
         self._classifier = classifier
 
-    def assess_risk(
+    @property
+    def thresholds(self) -> RiskThresholds:
+        """Return effective risk classification thresholds for UI legend transparency."""
+        return self._thresholds
+
+    def require_assess_permission(self, actor: AuthenticatedContext) -> None:
+        """Enforce and audit ``Permission.RISK_READ`` (DbExecutor lane)."""
+        self._require_permission(actor, Permission.RISK_READ)
+
+    def compute_risk_assessment(
         self,
         actor: AuthenticatedContext,
         *,
         enterprise_id: str,
-        dataset_id: str,
+        dataset: FeatureDataset,
         outstanding_loan_minor: int = 0,
     ) -> RiskAssessment:
-        """Score an enterprise from a versioned feature dataset with explanations."""
-        self._require_permission(actor, Permission.RISK_READ)
-        dataset = self._dataset_repo.get_by_id(dataset_id)
-        if dataset is None or dataset.enterprise_id != enterprise_id:
-            raise ValueError(f"Feature dataset not found: {dataset_id}")
+        """Evaluate deterministic risk rules and optional classifier purely in memory (zero SQLite)."""
+        if Permission.RISK_READ not in actor.permissions:
+            raise AuthorizationError(f"Missing required permission: {Permission.RISK_READ.value}")
+        if dataset.enterprise_id != enterprise_id:
+            raise ValueError(f"Feature dataset not found: {dataset.id}")
 
         factors: list[RiskFactor] = []
         recommendations: list[Recommendation] = []
@@ -168,7 +178,7 @@ class RiskService:
         else:
             level = RiskLevel.LOW
 
-        assessment = RiskAssessment(
+        return RiskAssessment(
             id=new_id(),
             enterprise_id=enterprise_id,
             dataset_id=dataset.id,
@@ -182,22 +192,57 @@ class RiskService:
             created_at=utc_now_iso(),
             metadata={"dataset_sha256": dataset.content_sha256},
         )
+
+    def save_risk_assessment(
+        self,
+        actor: AuthenticatedContext,
+        assessment: RiskAssessment,
+    ) -> RiskAssessment:
+        """Persist a computed ``RiskAssessment`` and record audit provenance (DbExecutor lane)."""
+        self._require_permission(actor, Permission.RISK_READ)
         self._risk_repo.save(assessment)
         self._audit_logger.record(
             event_type="risk.assessed",
             actor=f"user:{actor.user_id}",
             entity_type="risk_assessment",
             entity_id=assessment.id,
-            summary=f"Assessed risk as {level.value.upper()} ({score}/100)",
+            summary=f"Assessed risk as {assessment.level.value.upper()} ({assessment.score}/100)",
             metadata={
-                "enterprise_id": enterprise_id,
-                "dataset_id": dataset.id,
-                "score": score,
-                "level": level.value,
+                "enterprise_id": assessment.enterprise_id,
+                "dataset_id": assessment.dataset_id,
+                "score": assessment.score,
+                "level": assessment.level.value,
             },
         )
-        logger.info("risk.assessed", enterprise_id=enterprise_id, score=score, level=level.value)
+        logger.info(
+            "risk.assessed",
+            enterprise_id=assessment.enterprise_id,
+            score=assessment.score,
+            level=assessment.level.value,
+        )
         return assessment
+
+    def assess_risk(
+        self,
+        actor: AuthenticatedContext,
+        *,
+        enterprise_id: str,
+        dataset_id: str,
+        outstanding_loan_minor: int = 0,
+    ) -> RiskAssessment:
+        """Score an enterprise from a versioned feature dataset with explanations."""
+        self._require_permission(actor, Permission.RISK_READ)
+        dataset = self._dataset_repo.get_by_id(dataset_id)
+        if dataset is None or dataset.enterprise_id != enterprise_id:
+            raise ValueError(f"Feature dataset not found: {dataset_id}")
+
+        assessment = self.compute_risk_assessment(
+            actor,
+            enterprise_id=enterprise_id,
+            dataset=dataset,
+            outstanding_loan_minor=outstanding_loan_minor,
+        )
+        return self.save_risk_assessment(actor, assessment)
 
     def list_assessments(
         self,
@@ -208,6 +253,20 @@ class RiskService:
     ) -> list[RiskAssessment]:
         self._require_permission(actor, Permission.RISK_READ)
         return self._risk_repo.list_for_enterprise(enterprise_id, limit=limit)
+
+    def get_latest_batch(
+        self,
+        actor: AuthenticatedContext,
+        enterprise_ids: list[str],
+    ) -> dict[str, RiskAssessment]:
+        """Return latest risk assessment per enterprise ID with RBAC enforcement."""
+        self._require_permission(actor, Permission.RISK_READ)
+        return self._risk_repo.get_latest_for_enterprises(enterprise_ids)
+
+    def count_latest_by_level(self, actor: AuthenticatedContext) -> dict[str, int]:
+        """Count enterprises by their latest risk classification level."""
+        self._require_permission(actor, Permission.RISK_READ)
+        return self._risk_repo.count_latest_by_level()
 
     def _require_permission(
         self,

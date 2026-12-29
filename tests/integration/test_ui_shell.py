@@ -74,18 +74,20 @@ class TestMainWindowShell:
         window._navigate_to("financials")
         assert window.current_page == "financials"
 
-    def test_search_placeholder_updates_status_bar(
+    def test_search_hook_never_overwrites_database_health(
         self,
         qtbot: QtBot,
         test_config: AppConfig,
     ) -> None:
-        """Triggering search should provide non-silent status bar feedback."""
+        """SH-02: preserved search_requested hook must not clobber StatusBar DB health."""
         theme = ThemeEngine(mode=ThemeMode.LIGHT)
         window = MainWindow(config=test_config, theme=theme)
         qtbot.addWidget(window)
 
+        window.set_database_status(True, "Database ready")
         window._top_bar.search_requested.emit()
-        assert "search" in window._status_bar._db_label.text().lower()
+        assert window._status_bar._db_label.text() == "Database ready"
+        assert "search" not in window._status_bar._db_label.text().lower()
 
     def test_page_header_set_subtitle_creates_missing_label(self, qtbot: QtBot) -> None:
         """PageHeader.set_subtitle should create a subtitle label when initially omitted."""

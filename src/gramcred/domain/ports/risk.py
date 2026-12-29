@@ -42,5 +42,15 @@ class RiskAssessmentRepository(Repository, ABC):
     def list_for_enterprise(self, enterprise_id: str, *, limit: int = 50) -> list[RiskAssessment]:
         ...
 
+    @abstractmethod
+    def get_latest_for_enterprises(self, enterprise_ids: list[str]) -> dict[str, RiskAssessment]:
+        """Return latest risk assessment per enterprise ID in a single query."""
+        ...
+
+    @abstractmethod
+    def count_latest_by_level(self) -> dict[str, int]:
+        """Count enterprises by their latest risk level value."""
+        ...
+
 
 __all__ = ["RiskAssessmentRepository", "RiskClassifier"]

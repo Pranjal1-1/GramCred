@@ -26,7 +26,12 @@ from gramcred.domain.entities.identity import (
 )
 from gramcred.presentation.design_system.components.widgets import Banner, StatusBadge
 from gramcred.presentation.design_system.icons import render_icon_pixmap, svg_icon
-from gramcred.presentation.design_system.tokens import LIGHT_PALETTE, SPACING, TYPOGRAPHY
+from gramcred.presentation.design_system.tokens import (
+    LIGHT_PALETTE,
+    SPACING,
+    TYPOGRAPHY,
+    ColorPalette,
+)
 
 if TYPE_CHECKING:
     from gramcred.application.auth_service import AuthService
@@ -35,9 +40,16 @@ if TYPE_CHECKING:
 class RecoveryKeyDialog(QDialog):
     """Displays a newly generated 256-bit Recovery Key once with copy & acknowledgement."""
 
-    def __init__(self, recovery_key: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        recovery_key: str,
+        parent: QWidget | None = None,
+        *,
+        palette: ColorPalette | None = None,
+    ) -> None:
         super().__init__(parent)
         self._recovery_key = recovery_key
+        self._palette: ColorPalette = palette or LIGHT_PALETTE
         self.setWindowTitle("GramCred — Save Your Recovery Key")
         self.setMinimumWidth(540)
 
@@ -47,22 +59,20 @@ class RecoveryKeyDialog(QDialog):
 
         brand_row = QHBoxLayout()
         brand_row.setSpacing(SPACING.sm)
-        icon = QLabel()
-        icon.setPixmap(render_icon_pixmap("key", LIGHT_PALETTE.primary.hex(), size=22))
-        brand_row.addWidget(icon)
+        self._icon_label = QLabel()
+        brand_row.addWidget(self._icon_label)
         title = QLabel("Save Your Encryption Recovery Key")
         title.setObjectName("PageTitle")
         brand_row.addWidget(title, 1)
         layout.addLayout(brand_row)
 
-        layout.addWidget(
-            Banner(
-                "Store this key offline in a safe place. If you lose both this Windows user "
-                "profile and this recovery key, your encrypted database, backups, and documents "
-                "cannot be recovered.",
-                tone="warning",
-            )
+        self._warning_banner = Banner(
+            "Store this key offline in a safe place. If you lose both this Windows user "
+            "profile and this recovery key, your encrypted database, backups, and documents "
+            "cannot be recovered.",
+            tone="warning",
         )
+        layout.addWidget(self._warning_banner)
 
         key_row = QHBoxLayout()
         key_row.setSpacing(SPACING.sm)
@@ -77,7 +87,6 @@ class RecoveryKeyDialog(QDialog):
 
         self._copy_btn = QPushButton("Copy")
         self._copy_btn.setObjectName("SecondaryButton")
-        self._copy_btn.setIcon(svg_icon("copy", LIGHT_PALETTE.text_primary.hex(), size=15))
         self._copy_btn.setIconSize(QSize(15, 15))
         self._copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._copy_btn.clicked.connect(self._copy_key)
@@ -100,6 +109,14 @@ class RecoveryKeyDialog(QDialog):
         row.addWidget(self._confirm_btn)
         layout.addLayout(row)
 
+        self.apply_theme(self._palette)
+
+    def apply_theme(self, palette: ColorPalette) -> None:
+        self._palette = palette
+        self._icon_label.setPixmap(render_icon_pixmap("key", palette.primary.hex(), size=22))
+        self._copy_btn.setIcon(svg_icon("copy", palette.text_primary.hex(), size=15))
+        self._warning_banner.apply_theme(palette)
+
     def _copy_key(self) -> None:
         cb = QApplication.clipboard()
         if cb is not None:
@@ -120,11 +137,13 @@ class LoginDialog(QDialog):
         *,
         bootstrap_mode: bool = False,
         parent: QWidget | None = None,
+        palette: ColorPalette | None = None,
     ) -> None:
         super().__init__(parent)
         self._auth = auth_service
         self._device_id = device_id
         self._bootstrap_mode = bootstrap_mode
+        self._palette: ColorPalette = palette or LIGHT_PALETTE
         self.authenticated_context: AuthenticatedContext | None = None
 
         self.setWindowTitle(
@@ -132,6 +151,7 @@ class LoginDialog(QDialog):
         )
         self.setMinimumWidth(440)
         self._build_ui()
+        self.apply_theme(self._palette)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -141,9 +161,8 @@ class LoginDialog(QDialog):
         # Brand header
         brand_row = QHBoxLayout()
         brand_row.setSpacing(SPACING.sm)
-        logo = QLabel()
-        logo.setPixmap(render_icon_pixmap("brand", LIGHT_PALETTE.primary.hex(), size=28))
-        brand_row.addWidget(logo)
+        self._logo_label = QLabel()
+        brand_row.addWidget(self._logo_label)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(0)
@@ -164,7 +183,8 @@ class LoginDialog(QDialog):
         layout.addLayout(brand_row)
 
         badge_row = QHBoxLayout()
-        badge_row.addWidget(StatusBadge("AES-256 Encrypted Vault", tone="success"))
+        self._vault_badge = StatusBadge("AES-256 Encrypted Vault", tone="success")
+        badge_row.addWidget(self._vault_badge)
         badge_row.addStretch()
         layout.addLayout(badge_row)
 
@@ -194,7 +214,6 @@ class LoginDialog(QDialog):
         self._pw_toggle.setObjectName("TopBarIconBtn")
         self._pw_toggle.setToolTip("Show / hide password")
         self._pw_toggle.setCheckable(True)
-        self._pw_toggle.setIcon(svg_icon("eye", LIGHT_PALETTE.text_secondary.hex(), size=15))
         self._pw_toggle.setIconSize(QSize(15, 15))
         self._pw_toggle.toggled.connect(self._toggle_password)
         pw_row.addWidget(self._pw_toggle)
@@ -228,12 +247,19 @@ class LoginDialog(QDialog):
         buttons.addWidget(submit_btn)
         layout.addLayout(buttons)
 
+    def apply_theme(self, palette: ColorPalette) -> None:
+        self._palette = palette
+        self._logo_label.setPixmap(render_icon_pixmap("brand", palette.primary.hex(), size=28))
+        self._vault_badge.apply_theme(palette)
+        icon_name = "eye_off" if self._pw_toggle.isChecked() else "eye"
+        self._pw_toggle.setIcon(svg_icon(icon_name, palette.text_secondary.hex(), size=15))
+
     def _toggle_password(self, shown: bool) -> None:
         self._password_edit.setEchoMode(
             QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password
         )
         icon_name = "eye_off" if shown else "eye"
-        self._pw_toggle.setIcon(svg_icon(icon_name, LIGHT_PALETTE.text_secondary.hex(), size=15))
+        self._pw_toggle.setIcon(svg_icon(icon_name, self._palette.text_secondary.hex(), size=15))
 
     def _submit(self) -> None:
         self._error_label.hide()

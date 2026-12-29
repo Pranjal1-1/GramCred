@@ -12,7 +12,7 @@ from gramcred.domain.entities.risk import (
     RiskLevel,
 )
 from gramcred.domain.ports.risk import RiskAssessmentRepository
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -76,19 +76,76 @@ class SqliteRiskAssessmentRepository(SqliteRepository, RiskAssessmentRepository)
 
     def list_for_enterprise(self, enterprise_id: str, *, limit: int = 50) -> list[RiskAssessment]:
         bounded_limit = max(1, min(int(limit), 200))
-        rows = self._conn.execute(
-            """
-            SELECT id, enterprise_id, dataset_id, score, level,
-                   engine_name, engine_version, factors_json,
-                   recommendations_json, metadata_json, created_by, created_at
-            FROM risk_assessments
-            WHERE enterprise_id = ?
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            """,
-            (enterprise_id, bounded_limit),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, enterprise_id, dataset_id, score, level,
+                       engine_name, engine_version, factors_json,
+                       recommendations_json, metadata_json, created_by, created_at
+                FROM risk_assessments
+                WHERE enterprise_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (enterprise_id, bounded_limit),
+            ).fetchall()
         return [self._row_to_assessment(r) for r in rows]
+
+    def get_latest_for_enterprises(self, enterprise_ids: list[str]) -> dict[str, RiskAssessment]:
+        """Return latest risk assessment per enterprise ID using batched window queries."""
+        unique_ids = list(dict.fromkeys(enterprise_ids))
+        if not unique_ids:
+            return {}
+        result: dict[str, RiskAssessment] = {}
+        chunk_size = 400
+        with connection_read(self._conn):
+            for start in range(0, len(unique_ids), chunk_size):
+                chunk = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT id, enterprise_id, dataset_id, score, level,
+                           engine_name, engine_version, factors_json,
+                           recommendations_json, metadata_json, created_by, created_at
+                    FROM (
+                        SELECT id, enterprise_id, dataset_id, score, level,
+                               engine_name, engine_version, factors_json,
+                               recommendations_json, metadata_json, created_by, created_at,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY enterprise_id
+                                   ORDER BY created_at DESC, id DESC
+                               ) AS rn
+                        FROM risk_assessments
+                        WHERE enterprise_id IN ({placeholders})
+                    )
+                    WHERE rn = 1
+                    """,
+                    tuple(chunk),
+                ).fetchall()
+                for row in rows:
+                    assessment = self._row_to_assessment(row)
+                    result[assessment.enterprise_id] = assessment
+        return result
+
+    def count_latest_by_level(self) -> dict[str, int]:
+        """Count enterprises by their latest risk level without loading JSON payloads."""
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT level, COUNT(*) AS cnt
+                FROM (
+                    SELECT level,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY enterprise_id
+                               ORDER BY created_at DESC, id DESC
+                           ) AS rn
+                    FROM risk_assessments
+                )
+                WHERE rn = 1
+                GROUP BY level
+                """
+            ).fetchall()
+        return {str(row["level"]): int(row["cnt"]) for row in rows}
 
     @staticmethod
     def _row_to_assessment(row: sqlite3.Row) -> RiskAssessment:

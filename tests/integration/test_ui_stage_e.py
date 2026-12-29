@@ -129,6 +129,7 @@ class TestStageEUiRedesign:
         page._scope_combo.setCurrentIndex(idx_scope)
         page._prompt_input.setText("Alpha cash flow")
         QTest.mouseClick(page._send_btn, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: page._send_btn.isEnabled(), timeout=5000)
         assert "1,500.00" in page._chat_view.toPlainText()
 
         # Switch to Enterprise B -> isolated history is empty.
@@ -298,3 +299,97 @@ class TestStageEUiRedesign:
             window._documents_page.apply_theme(palette)
             window._admin_page.apply_theme(palette)
             window._settings_page.apply_theme(palette)
+
+    def test_settings_backup_directory_long_path_elides_and_copies(
+        self,
+        qtbot: QtBot,
+        db_connection: sqlite3.Connection,
+        test_config: AppConfig,
+        tmp_path: Path,
+    ) -> None:
+        from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
+
+        window, services, _ = _build_window(qtbot, db_connection, test_config, tmp_path)
+        page = window._settings_page
+        window._navigate_to("settings")
+
+        # Record baseline horizontal scrollbar range with a short path first.
+        scrolls = page.findChildren(QScrollArea)
+        assert scrolls
+        scroll = scrolls[0]
+        window.resize(1024, 660)
+        window.show()
+        qtbot.wait(50)
+        baseline_hbar_max = scroll.horizontalScrollBar().maximum()
+
+        # Simulate a deeply nested unbroken Windows path far wider than the card.
+        long_path = (
+            r"C:\Users\example\.gemini\antigravity\brain\18e86b68-1313-4cc4-9359-0e878c1da854"
+            r"\scratch\release_validation_deep_directory\upgrade_db_appdata\GramCred\backups"
+        )
+        page._backup_dir_label.setText(long_path)
+        page._copy_backup_dir_btn.setEnabled(True)
+
+        assert page._backup_dir_label.text() == long_path
+        assert page._backup_dir_label.toolTip() == long_path
+        assert page._backup_dir_label.accessibleName() == "Backup directory"
+        assert page._backup_dir_label.accessibleDescription() == long_path
+        assert page._backup_dir_label.minimumSizeHint().width() == 0
+
+        for width, height in ((1024, 660), (1280, 800), (1440, 900)):
+            window.resize(width, height)
+            window.show()
+            qtbot.wait(50)
+
+            lbl = page._backup_dir_label
+            copy_btn = page._copy_backup_dir_btn
+            card = lbl.parentWidget()
+            assert card is not None
+
+            # Row label "Backup Directory" must stay visible (never squashed to width 0).
+            row_labels = [c for c in card.findChildren(QLabel) if c.text() == "Backup Directory"]
+            assert len(row_labels) == 1
+            assert row_labels[0].width() > 0
+
+            # Neither path nor Copy button may clip past the card contents edge.
+            assert lbl.geometry().right() <= card.contentsRect().right()
+            assert copy_btn.geometry().right() <= card.contentsRect().right()
+
+            # Long path must never introduce or widen a horizontal scrollbar.
+            if width == 1024:
+                assert scroll.horizontalScrollBar().maximum() <= baseline_hbar_max
+            else:
+                assert scroll.horizontalScrollBar().maximum() == 0
+
+            shown = lbl.elided_text()
+            if lbl.fontMetrics().horizontalAdvance(long_path) > lbl.contentsRect().width():
+                assert "…" in shown or "..." in shown
+                assert shown.endswith("backups")
+
+        # Copy button copies full un-elided path cleanly.
+        copy_btn = page._copy_backup_dir_btn
+        assert copy_btn.isEnabled()
+        assert copy_btn.accessibleName() == "Copy backup directory path"
+        copy_btn.click()
+        cb = QApplication.clipboard()
+        assert cb is not None
+        assert cb.text() == long_path
+        assert copy_btn.text() == "Copied"
+
+        # Theme switches keep icon and label intact in both palettes.
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            page.apply_theme(palette)
+            assert page._backup_dir_label.text() == long_path
+            assert not page._copy_backup_dir_btn.icon().isNull()
+
+        # Unbound state disables Copy and clears full-path tooltip.
+        page._services = None
+        page.refresh()
+        assert page._backup_dir_label.text() == "-"
+        assert page._backup_dir_label.toolTip() == ""
+        assert not page._copy_backup_dir_btn.isEnabled()
+        assert page._copy_backup_dir_btn.text() == "Copy"
+
+        # Restore services cleanly so teardown remains consistent.
+        page._services = services
+

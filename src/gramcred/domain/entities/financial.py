@@ -186,6 +186,48 @@ class FinancialSummary:
 
 
 @dataclass(frozen=True)
+class TransactionPage:
+    """Paginated immutable slice of ledger transactions with exact total count."""
+
+    enterprise_id: str
+    items: tuple[Transaction, ...]
+    total_count: int
+    page: int
+    page_size: int
+    is_filtered: bool = False
+    sort_key: str = "newest"
+
+    @property
+    def total_pages(self) -> int:
+        if self.total_count <= 0:
+            return 1
+        return (self.total_count + self.page_size - 1) // self.page_size
+
+    @property
+    def start_index(self) -> int:
+        if not self.items:
+            return 0
+        return (self.page - 1) * self.page_size + 1
+
+    @property
+    def end_index(self) -> int:
+        if not self.items:
+            return 0
+        return self.start_index + len(self.items) - 1
+
+
+@dataclass(frozen=True)
+class MonthlyFlowBucket:
+    """Exact integer minor-unit monthly income/expense aggregate bucket."""
+
+    period: str  # YYYY-MM
+    income_minor: int
+    expense_minor: int
+    income_count: int = 0
+    expense_count: int = 0
+
+
+@dataclass(frozen=True)
 class DataQualityIssue:
     """Non-destructive data-quality warning detected on financial records."""
 

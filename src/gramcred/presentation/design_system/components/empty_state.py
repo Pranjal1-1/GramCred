@@ -61,26 +61,41 @@ class EmptyState(QWidget):
         self._icon_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._icon_box, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        title_label = QLabel(title)
-        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_label.setObjectName("SectionTitle")
-        title_label.setStyleSheet(f"font-size: {TYPOGRAPHY.size_lg}px;")
-        layout.addWidget(title_label)
+        self._title_label = QLabel(title)
+        self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title_label.setObjectName("SectionTitle")
+        self._title_label.setStyleSheet(f"font-size: {TYPOGRAPHY.size_lg}px;")
+        layout.addWidget(self._title_label)
 
-        msg_label = QLabel(message)
-        msg_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        msg_label.setObjectName("SecondaryLabel")
-        msg_label.setWordWrap(True)
-        msg_label.setMaximumWidth(440)
-        layout.addWidget(msg_label, alignment=Qt.AlignmentFlag.AlignCenter)
+        self._msg_label = QLabel(message)
+        self._msg_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._msg_label.setObjectName("SecondaryLabel")
+        self._msg_label.setWordWrap(True)
+        self._msg_label.setMaximumWidth(440)
+        layout.addWidget(self._msg_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
+        self._action_btn: QPushButton | None = None
         if action_label:
             layout.addSpacing(SPACING.xs)
             btn = QPushButton(action_label)
             btn.setObjectName("PrimaryButton")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(self.action_requested.emit)
+            self._action_btn = btn
             layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignCenter)
+
+    def set_content(
+        self,
+        title: str,
+        message: str,
+        *,
+        show_action: bool = True,
+    ) -> None:
+        """Update empty-state copy and CTA visibility cleanly."""
+        self._title_label.setText(title)
+        self._msg_label.setText(message)
+        if self._action_btn is not None:
+            self._action_btn.setVisible(show_action)
 
     def apply_theme(self, palette: ColorPalette) -> None:
         self._palette = palette

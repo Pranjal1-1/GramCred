@@ -124,6 +124,7 @@ class TestStageFMinorFixes:
             window = MainWindow(config=cfg, theme=ThemeEngine(mode=ThemeMode.LIGHT))
             qtbot.addWidget(window)
             window.bind_services(services, actor)
+            window._navigate_to("documents")
             window._documents_page._table.selectRow(0)
 
             lines = window._documents_page._d_sha.text().splitlines()

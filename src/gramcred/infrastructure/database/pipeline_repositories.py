@@ -15,7 +15,7 @@ from gramcred.domain.ports.pipeline import (
     FeatureDatasetRepository,
     ObservationRepository,
 )
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -56,16 +56,17 @@ class SqliteObservationRepository(SqliteRepository, ObservationRepository):
         start_date: str,
         end_date: str,
     ) -> list[WeatherObservation]:
-        rows = self._conn.execute(
-            """
-            SELECT id, location_key, observed_on, rainfall_mm,
-                   temp_min_c, temp_max_c, source, created_at
-            FROM weather_observations
-            WHERE location_key = ? AND observed_on >= ? AND observed_on <= ?
-            ORDER BY observed_on ASC
-            """,
-            (location_key, start_date, end_date),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, location_key, observed_on, rainfall_mm,
+                       temp_min_c, temp_max_c, source, created_at
+                FROM weather_observations
+                WHERE location_key = ? AND observed_on >= ? AND observed_on <= ?
+                ORDER BY observed_on ASC
+                """,
+                (location_key, start_date, end_date),
+            ).fetchall()
         return [
             WeatherObservation(
                 id=str(r["id"]),
@@ -112,16 +113,17 @@ class SqliteObservationRepository(SqliteRepository, ObservationRepository):
         start_date: str,
         end_date: str,
     ) -> list[CommodityObservation]:
-        rows = self._conn.execute(
-            """
-            SELECT id, commodity, market, observed_on,
-                   price_per_unit_minor, unit, currency, source, created_at
-            FROM commodity_observations
-            WHERE commodity = ? AND observed_on >= ? AND observed_on <= ?
-            ORDER BY observed_on ASC
-            """,
-            (commodity, start_date, end_date),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, commodity, market, observed_on,
+                       price_per_unit_minor, unit, currency, source, created_at
+                FROM commodity_observations
+                WHERE commodity = ? AND observed_on >= ? AND observed_on <= ?
+                ORDER BY observed_on ASC
+                """,
+                (commodity, start_date, end_date),
+            ).fetchall()
         return [
             CommodityObservation(
                 id=str(r["id"]),
@@ -164,16 +166,17 @@ class SqliteObservationRepository(SqliteRepository, ObservationRepository):
         return saved
 
     def list_crops(self, location_key: str) -> list[CropObservation]:
-        rows = self._conn.execute(
-            """
-            SELECT id, crop, location_key, season, observed_on,
-                   yield_index, condition, source, created_at
-            FROM crop_observations
-            WHERE location_key = ?
-            ORDER BY observed_on ASC
-            """,
-            (location_key,),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, crop, location_key, season, observed_on,
+                       yield_index, condition, source, created_at
+                FROM crop_observations
+                WHERE location_key = ?
+                ORDER BY observed_on ASC
+                """,
+                (location_key,),
+            ).fetchall()
         return [
             CropObservation(
                 id=str(r["id"]),
@@ -219,32 +222,34 @@ class SqliteFeatureDatasetRepository(SqliteRepository, FeatureDatasetRepository)
             )
 
     def get_by_id(self, dataset_id: str) -> FeatureDataset | None:
-        row = self._conn.execute(
-            """
-            SELECT id, enterprise_id, version_tag, content_sha256,
-                   row_count, period_start, period_end,
-                   columns_json, rows_json, metadata_json, created_at
-            FROM feature_datasets
-            WHERE id = ?
-            """,
-            (dataset_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, enterprise_id, version_tag, content_sha256,
+                       row_count, period_start, period_end,
+                       columns_json, rows_json, metadata_json, created_at
+                FROM feature_datasets
+                WHERE id = ?
+                """,
+                (dataset_id,),
+            ).fetchone()
         return self._row_to_dataset(row) if row is not None else None
 
     def list_for_enterprise(self, enterprise_id: str, *, limit: int = 50) -> list[FeatureDataset]:
         bounded_limit = max(1, min(int(limit), 200))
-        rows = self._conn.execute(
-            """
-            SELECT id, enterprise_id, version_tag, content_sha256,
-                   row_count, period_start, period_end,
-                   columns_json, rows_json, metadata_json, created_at
-            FROM feature_datasets
-            WHERE enterprise_id = ?
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            """,
-            (enterprise_id, bounded_limit),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, enterprise_id, version_tag, content_sha256,
+                       row_count, period_start, period_end,
+                       columns_json, rows_json, metadata_json, created_at
+                FROM feature_datasets
+                WHERE enterprise_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (enterprise_id, bounded_limit),
+            ).fetchall()
         return [self._row_to_dataset(r) for r in rows]
 
     @staticmethod

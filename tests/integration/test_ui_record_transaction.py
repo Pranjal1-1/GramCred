@@ -6,7 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 
 from gramcred.domain.entities.financial import TransactionType
@@ -117,7 +117,7 @@ class TestRecordTransactionSaveEntry:
         def _click_save_income(dlg: _TransactionDialog) -> int:
             dlg._type_combo.setCurrentIndex(0)  # Income
             dlg._amount_edit.setText("1250.50")
-            dlg._date_edit.setText("2026-12-10")
+            dlg._date_edit.setDate(QDate.fromString("2026-12-10", Qt.DateFormat.ISODate))
             dlg._category_edit.setText("milk_sales")
             dlg._desc_edit.setText("Morning Dairy Batch")
             dlg.show()
@@ -140,7 +140,7 @@ class TestRecordTransactionSaveEntry:
         def _click_save_expense(dlg: _TransactionDialog) -> int:
             dlg._type_combo.setCurrentIndex(1)  # Expense
             dlg._amount_edit.setText("250.25")
-            dlg._date_edit.setText("2026-12-11")
+            dlg._date_edit.setDate(QDate.fromString("2026-12-11", Qt.DateFormat.ISODate))
             dlg._category_edit.setText("feed")
             dlg._desc_edit.setText("Cattle Feed Bag")
             dlg.show()
@@ -188,7 +188,7 @@ class TestRecordTransactionSaveEntry:
             ("", "2026-12-10"),
             ("-50.00", "2026-12-10"),
             ("not_a_number", "2026-12-10"),
-            ("100.00", "12-10-2026"),
+            ("0", "2026-12-10"),
         ],
     )
     def test_invalid_inputs_keep_dialog_open_show_error_and_preserve_values(
@@ -220,7 +220,7 @@ class TestRecordTransactionSaveEntry:
             dlg = _TransactionDialog(services, actor, ent_id, acct.id)
             qtbot.addWidget(dlg)
             dlg._amount_edit.setText(amount)
-            dlg._date_edit.setText(date_str)
+            dlg._date_edit.setDate(QDate.fromString(date_str, Qt.DateFormat.ISODate))
             dlg._category_edit.setText("keep_cat")
             dlg._desc_edit.setText("keep_desc")
             dlg.show()
@@ -232,7 +232,7 @@ class TestRecordTransactionSaveEntry:
             assert dlg.saved_transaction is None
             assert len(warn_calls) == 1
             assert dlg._amount_edit.text() == amount
-            assert dlg._date_edit.text() == date_str
+            assert dlg._date_edit.date().toString(Qt.DateFormat.ISODate) == date_str
             assert dlg._category_edit.text() == "keep_cat"
             assert dlg._desc_edit.text() == "keep_desc"
             assert services.financials.list_transactions(actor, ent_id) == []
@@ -272,7 +272,7 @@ class TestRecordTransactionSaveEntry:
             dlg = _TransactionDialog(services, actor, ent_id, acct.id)
             qtbot.addWidget(dlg)
             dlg._amount_edit.setText("500.00")
-            dlg._date_edit.setText("2026-12-10")
+            dlg._date_edit.setDate(QDate.fromString("2026-12-10", Qt.DateFormat.ISODate))
             dlg._category_edit.setText("sales")
             dlg._desc_edit.setText("Preserved Note")
             dlg.show()

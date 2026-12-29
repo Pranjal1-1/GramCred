@@ -157,6 +157,18 @@ def create_engine(
 
 
 @contextmanager
+def connection_read(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Acquire the shared per-connection RLock for a standalone read query.
+
+    Safe to nest inside ``transaction(conn)`` because ``get_connection_lock``
+    returns a re-entrant ``threading.RLock``. Prevents standalone reads from
+    observing uncommitted mid-transaction state or racing ``vault.save()``.
+    """
+    with get_connection_lock(conn):
+        yield conn
+
+
+@contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """Run a block inside an explicit SQLite transaction with rollback on error."""
     conn_lock = get_connection_lock(conn)

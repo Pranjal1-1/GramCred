@@ -11,7 +11,7 @@ from gramcred.domain.entities.ai import (
     AiMessageRole,
 )
 from gramcred.domain.ports.ai import AiConversationRepository
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 
 if TYPE_CHECKING:
     import sqlite3
@@ -48,14 +48,15 @@ class SqliteAiConversationRepository(AiConversationRepository):
         *,
         user_id: str,
     ) -> AiConversation | None:
-        row = self._conn.execute(
-            """
-            SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
-            FROM ai_conversations
-            WHERE id = ? AND user_id = ?
-            """,
-            (conversation_id, user_id),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
+                FROM ai_conversations
+                WHERE id = ? AND user_id = ?
+                """,
+                (conversation_id, user_id),
+            ).fetchone()
         if row is None:
             return None
         return _row_to_conversation(row)
@@ -68,40 +69,41 @@ class SqliteAiConversationRepository(AiConversationRepository):
         filter_by_enterprise: bool = False,
         limit: int = 50,
     ) -> list[AiConversation]:
-        if filter_by_enterprise:
-            if enterprise_id is None:
-                rows = self._conn.execute(
-                    """
-                    SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
-                    FROM ai_conversations
-                    WHERE user_id = ? AND enterprise_id IS NULL
-                    ORDER BY updated_at DESC
-                    LIMIT ?
-                    """,
-                    (user_id, limit),
-                ).fetchall()
+        with connection_read(self._conn):
+            if filter_by_enterprise:
+                if enterprise_id is None:
+                    rows = self._conn.execute(
+                        """
+                        SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
+                        FROM ai_conversations
+                        WHERE user_id = ? AND enterprise_id IS NULL
+                        ORDER BY updated_at DESC
+                        LIMIT ?
+                        """,
+                        (user_id, limit),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        """
+                        SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
+                        FROM ai_conversations
+                        WHERE user_id = ? AND enterprise_id = ?
+                        ORDER BY updated_at DESC
+                        LIMIT ?
+                        """,
+                        (user_id, enterprise_id, limit),
+                    ).fetchall()
             else:
                 rows = self._conn.execute(
                     """
                     SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
                     FROM ai_conversations
-                    WHERE user_id = ? AND enterprise_id = ?
+                    WHERE user_id = ?
                     ORDER BY updated_at DESC
                     LIMIT ?
                     """,
-                    (user_id, enterprise_id, limit),
+                    (user_id, limit),
                 ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT id, user_id, enterprise_id, title, context_scope, created_at, updated_at
-                FROM ai_conversations
-                WHERE user_id = ?
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (user_id, limit),
-            ).fetchall()
         return [_row_to_conversation(r) for r in rows]
 
     def touch_conversation(self, conversation_id: str, updated_at: str) -> None:
@@ -142,19 +144,20 @@ class SqliteAiConversationRepository(AiConversationRepository):
         user_id: str,
         limit: int = 200,
     ) -> list[AiMessage]:
-        rows = self._conn.execute(
-            """
-            SELECT m.id, m.conversation_id, m.enterprise_id, m.role, m.content,
-                   m.context_scope, m.provider_name, m.model_version, m.is_advisory,
-                   m.error_code, m.created_at
-            FROM ai_messages m
-            INNER JOIN ai_conversations c ON c.id = m.conversation_id
-            WHERE m.conversation_id = ? AND c.user_id = ?
-            ORDER BY m.created_at ASC, m.rowid ASC
-            LIMIT ?
-            """,
-            (conversation_id, user_id, limit),
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT m.id, m.conversation_id, m.enterprise_id, m.role, m.content,
+                       m.context_scope, m.provider_name, m.model_version, m.is_advisory,
+                       m.error_code, m.created_at
+                FROM ai_messages m
+                INNER JOIN ai_conversations c ON c.id = m.conversation_id
+                WHERE m.conversation_id = ? AND c.user_id = ?
+                ORDER BY m.created_at ASC, m.rowid ASC
+                LIMIT ?
+                """,
+                (conversation_id, user_id, limit),
+            ).fetchall()
         return [_row_to_message(r) for r in rows]
 
     def clear_messages(self, conversation_id: str, *, user_id: str) -> int:

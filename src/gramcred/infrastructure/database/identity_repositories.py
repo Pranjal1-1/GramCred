@@ -11,7 +11,7 @@ from gramcred.domain.ports.identity import (
     SessionRepository,
     UserRepository,
 )
-from gramcred.infrastructure.database.engine import transaction
+from gramcred.infrastructure.database.engine import connection_read, transaction
 from gramcred.infrastructure.database.repositories import SqliteRepository
 
 if TYPE_CHECKING:
@@ -53,32 +53,34 @@ class SqliteUserRepository(SqliteRepository, UserRepository):
                 )
 
     def get_by_id(self, user_id: str) -> User | None:
-        row = self._conn.execute(
-            """
-            SELECT id, username, display_name, email, password_hash,
-                   is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
-            FROM users
-            WHERE id = ?
-            """,
-            (user_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        return self._build_user(row)
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, username, display_name, email, password_hash,
+                       is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
+                FROM users
+                WHERE id = ?
+                """,
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return self._build_user(row)
 
     def get_by_username(self, username: str) -> User | None:
-        row = self._conn.execute(
-            """
-            SELECT id, username, display_name, email, password_hash,
-                   is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
-            FROM users
-            WHERE username = ? COLLATE NOCASE
-            """,
-            (username,),
-        ).fetchone()
-        if row is None:
-            return None
-        return self._build_user(row)
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, username, display_name, email, password_hash,
+                       is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
+                FROM users
+                WHERE username = ? COLLATE NOCASE
+                """,
+                (username,),
+            ).fetchone()
+            if row is None:
+                return None
+            return self._build_user(row)
 
     def update_password_hash(self, user_id: str, password_hash: str, updated_at: str) -> None:
         with transaction(self._conn):
@@ -108,30 +110,33 @@ class SqliteUserRepository(SqliteRepository, UserRepository):
             )
 
     def count_users(self) -> int:
-        row = self._conn.execute("SELECT COUNT(*) FROM users").fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute("SELECT COUNT(*) FROM users").fetchone()
         return int(row[0]) if row is not None else 0
 
     def list_users(self, *, limit: int = 100, offset: int = 0) -> list[User]:
         bounded_limit = max(1, min(int(limit), 500))
         bounded_offset = max(0, int(offset))
-        rows = self._conn.execute(
-            """
-            SELECT id, username, display_name, email, password_hash,
-                   is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
-            FROM users
-            ORDER BY username ASC
-            LIMIT ? OFFSET ?
-            """,
-            (bounded_limit, bounded_offset),
-        ).fetchall()
-        return [self._build_user(row) for row in rows]
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, username, display_name, email, password_hash,
+                       is_active, mfa_enabled, mfa_secret_ref, created_at, updated_at
+                FROM users
+                ORDER BY username ASC
+                LIMIT ? OFFSET ?
+                """,
+                (bounded_limit, bounded_offset),
+            ).fetchall()
+            return [self._build_user(row) for row in rows]
 
     def _build_user(self, row: sqlite3.Row) -> User:
         user_id = str(row["id"])
-        role_rows = self._conn.execute(
-            "SELECT role FROM user_roles WHERE user_id = ?",
-            (user_id,),
-        ).fetchall()
+        with connection_read(self._conn):
+            role_rows = self._conn.execute(
+                "SELECT role FROM user_roles WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
         roles = frozenset(Role(str(r["role"])) for r in role_rows)
         return User(
             id=user_id,
@@ -173,26 +178,28 @@ class SqliteDeviceRepository(SqliteRepository, DeviceRepository):
             )
 
     def get_by_id(self, device_id: str) -> Device | None:
-        row = self._conn.execute(
-            """
-            SELECT id, name, public_key_pem, key_algorithm,
-                   is_trusted, revoked_at, last_seen_at, created_at
-            FROM devices
-            WHERE id = ?
-            """,
-            (device_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, name, public_key_pem, key_algorithm,
+                       is_trusted, revoked_at, last_seen_at, created_at
+                FROM devices
+                WHERE id = ?
+                """,
+                (device_id,),
+            ).fetchone()
         return self._row_to_device(row) if row is not None else None
 
     def list_devices(self) -> list[Device]:
-        rows = self._conn.execute(
-            """
-            SELECT id, name, public_key_pem, key_algorithm,
-                   is_trusted, revoked_at, last_seen_at, created_at
-            FROM devices
-            ORDER BY created_at DESC, id DESC
-            """
-        ).fetchall()
+        with connection_read(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, name, public_key_pem, key_algorithm,
+                       is_trusted, revoked_at, last_seen_at, created_at
+                FROM devices
+                ORDER BY created_at DESC, id DESC
+                """
+            ).fetchall()
         return [self._row_to_device(row) for row in rows]
 
     def revoke(self, device_id: str, revoked_at: str) -> bool:
@@ -254,27 +261,29 @@ class SqliteSessionRepository(SqliteRepository, SessionRepository):
             )
 
     def get_by_token_hash(self, token_hash: str) -> Session | None:
-        row = self._conn.execute(
-            """
-            SELECT id, user_id, device_id, token_hash, refresh_token_hash,
-                   expires_at, refresh_expires_at, revoked_at, created_at
-            FROM sessions
-            WHERE token_hash = ?
-            """,
-            (token_hash,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, user_id, device_id, token_hash, refresh_token_hash,
+                       expires_at, refresh_expires_at, revoked_at, created_at
+                FROM sessions
+                WHERE token_hash = ?
+                """,
+                (token_hash,),
+            ).fetchone()
         return self._row_to_session(row) if row is not None else None
 
     def get_by_refresh_hash(self, refresh_token_hash: str) -> Session | None:
-        row = self._conn.execute(
-            """
-            SELECT id, user_id, device_id, token_hash, refresh_token_hash,
-                   expires_at, refresh_expires_at, revoked_at, created_at
-            FROM sessions
-            WHERE refresh_token_hash = ?
-            """,
-            (refresh_token_hash,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT id, user_id, device_id, token_hash, refresh_token_hash,
+                       expires_at, refresh_expires_at, revoked_at, created_at
+                FROM sessions
+                WHERE refresh_token_hash = ?
+                """,
+                (refresh_token_hash,),
+            ).fetchone()
         return self._row_to_session(row) if row is not None else None
 
     def rotate(
@@ -379,51 +388,55 @@ class SqliteLoginAttemptTracker(SqliteRepository, LoginAttemptTracker):
             )
 
     def recent_failures(self, username: str, since_iso: str) -> int:
-        row = self._conn.execute(
-            """
-            SELECT COUNT(*) FROM login_attempts
-            WHERE username = ? COLLATE NOCASE
-              AND succeeded = 0
-              AND attempted_at >= ?
-            """,
-            (username, since_iso),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM login_attempts
+                WHERE username = ? COLLATE NOCASE
+                  AND succeeded = 0
+                  AND attempted_at >= ?
+                """,
+                (username, since_iso),
+            ).fetchone()
         return int(row[0]) if row is not None else 0
 
     def recent_device_failures(self, device_id: str, since_iso: str) -> int:
-        row = self._conn.execute(
-            """
-            SELECT COUNT(*) FROM login_attempts
-            WHERE device_id = ?
-              AND succeeded = 0
-              AND attempted_at >= ?
-            """,
-            (device_id, since_iso),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM login_attempts
+                WHERE device_id = ?
+                  AND succeeded = 0
+                  AND attempted_at >= ?
+                """,
+                (device_id, since_iso),
+            ).fetchone()
         return int(row[0]) if row is not None else 0
 
     def latest_failure_at(self, username: str) -> str | None:
-        row = self._conn.execute(
-            """
-            SELECT attempted_at FROM login_attempts
-            WHERE username = ? COLLATE NOCASE
-              AND succeeded = 0
-            ORDER BY attempted_at DESC
-            LIMIT 1
-            """,
-            (username,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT attempted_at FROM login_attempts
+                WHERE username = ? COLLATE NOCASE
+                  AND succeeded = 0
+                ORDER BY attempted_at DESC
+                LIMIT 1
+                """,
+                (username,),
+            ).fetchone()
         return str(row["attempted_at"]) if row is not None else None
 
     def latest_device_failure_at(self, device_id: str) -> str | None:
-        row = self._conn.execute(
-            """
-            SELECT attempted_at FROM login_attempts
-            WHERE device_id = ?
-              AND succeeded = 0
-            ORDER BY attempted_at DESC
-            LIMIT 1
-            """,
-            (device_id,),
-        ).fetchone()
+        with connection_read(self._conn):
+            row = self._conn.execute(
+                """
+                SELECT attempted_at FROM login_attempts
+                WHERE device_id = ?
+                  AND succeeded = 0
+                ORDER BY attempted_at DESC
+                LIMIT 1
+                """,
+                (device_id,),
+            ).fetchone()
         return str(row["attempted_at"]) if row is not None else None

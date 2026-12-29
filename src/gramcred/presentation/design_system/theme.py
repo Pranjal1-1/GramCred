@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from enum import Enum
 from importlib import import_module
-from typing import Any, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from gramcred.presentation.design_system.tokens import (
     CONTROLS,
@@ -25,6 +26,118 @@ from gramcred.presentation.design_system.tokens import (
     TYPOGRAPHY,
     ColorPalette,
 )
+
+
+@runtime_checkable
+class Themeable(Protocol):
+    """Protocol implemented by pages, components, and dialogs supporting live retheming."""
+
+    def apply_theme(self, palette: ColorPalette) -> None: ...
+
+
+class GramCredStyle(QProxyStyle):
+    """Minimal native QProxyStyle providing crisp high-DPI vector checkbox checkmarks.
+
+    Renders ``PE_IndicatorCheckBox`` directly with ``QPainter`` so Light, Dark,
+    hover, focus, indeterminate, and disabled states remain sharp at 100%-200% DPI
+    and work identically in frozen PyInstaller builds (zero external SVG files).
+    """
+
+    def __init__(self, palette: ColorPalette = LIGHT_PALETTE) -> None:
+        super().__init__()
+        self._palette: ColorPalette = palette
+
+    @property
+    def palette_tokens(self) -> ColorPalette:
+        return self._palette
+
+    def set_palette_tokens(self, palette: ColorPalette) -> None:
+        self._palette = palette
+
+    def drawPrimitive(  # noqa: N802
+        self,
+        element: QStyle.PrimitiveElement,
+        option: QStyleOption,
+        painter: QPainter,
+        widget: QWidget | None = None,
+    ) -> None:
+        if element != QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            super().drawPrimitive(element, option, painter, widget)
+            return
+
+        p = self._palette
+        state = option.state
+        enabled = bool(state & QStyle.StateFlag.State_Enabled)
+        checked = bool(state & QStyle.StateFlag.State_On)
+        indeterminate = bool(state & QStyle.StateFlag.State_NoChange)
+        hovered = bool(state & QStyle.StateFlag.State_MouseOver) and enabled
+        focused = bool(state & QStyle.StateFlag.State_HasFocus) and enabled
+
+        rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
+        side = min(rect.width(), rect.height(), 16.0) - (2.0 if focused else 0.0)
+        box = QRectF(
+            rect.center().x() - side / 2.0,
+            rect.center().y() - side / 2.0,
+            side,
+            side,
+        )
+
+        if not enabled:
+            fill = QColor(p.border.hex()) if (checked or indeterminate) else QColor(p.surface_sunken.hex())
+            border = QColor(p.border_subtle.hex())
+            mark_color = QColor(p.text_disabled.hex())
+        elif checked or indeterminate:
+            fill = QColor(p.primary_hover.hex()) if hovered else QColor(p.primary.hex())
+            border = QColor(p.border_focus.hex()) if focused else fill
+            mark_color = QColor(p.text_on_primary.hex())
+        else:
+            fill = QColor(p.surface_hover.hex()) if hovered else QColor(p.surface.hex())
+            border = QColor(p.primary.hex()) if (hovered or focused) else QColor(p.border_control.hex())
+            mark_color = QColor(p.text_on_primary.hex())
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        if focused:
+            fc = p.border_focus
+            ring_pen = QPen(QColor(fc.r, fc.g, fc.b, 95), 1.5)
+            painter.setPen(ring_pen)
+            painter.setBrush(QColor(0, 0, 0, 0))
+            painter.drawRoundedRect(box.adjusted(-1.0, -1.0, 1.0, 1.0), 4.5, 4.5)
+
+        pen_width = 1.5 if focused else 1.0
+        painter.setPen(QPen(border, pen_width))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(box, 4.0, 4.0)
+
+        if checked:
+            check_pen = QPen(mark_color, 2.0)
+            check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            w = box.width()
+            h = box.height()
+            poly = QPolygonF([
+                QPointF(box.left() + w * 0.22, box.top() + h * 0.52),
+                QPointF(box.left() + w * 0.43, box.top() + h * 0.72),
+                QPointF(box.left() + w * 0.78, box.top() + h * 0.30),
+            ])
+            painter.setPen(check_pen)
+            painter.drawPolyline(poly)
+        elif indeterminate:
+            dash_pen = QPen(mark_color, 2.0)
+            dash_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            w = box.width()
+            cy = box.center().y()
+            painter.setPen(dash_pen)
+            painter.drawLine(
+                QPointF(box.left() + w * 0.24, cy),
+                QPointF(box.right() - w * 0.24, cy),
+            )
+
+        painter.restore()
+
+
+_INSTALLED_STYLE: GramCredStyle | None = None
 
 
 class ThemeMode(Enum):
@@ -44,6 +157,7 @@ class ThemeEngine(QObject):
         super().__init__(parent)
         self._mode = mode
         self._palette = self._resolve_palette()
+        self._style: GramCredStyle | None = None
 
     @property
     def mode(self) -> ThemeMode:
@@ -97,10 +211,22 @@ class ThemeEngine(QObject):
         except Exception:
             return LIGHT_PALETTE
 
+    @property
+    def active_style(self) -> GramCredStyle | None:
+        """Return the installed GramCredStyle proxy instance, if applied."""
+        return self._style
+
     def _apply(self, app: QApplication | None = None) -> None:
         target = app if app is not None else QApplication.instance()
         if not isinstance(target, QApplication):
             return
+        global _INSTALLED_STYLE
+        if _INSTALLED_STYLE is None:
+            _INSTALLED_STYLE = GramCredStyle(self._palette)
+            target.setStyle(_INSTALLED_STYLE)
+        else:
+            _INSTALLED_STYLE.set_palette_tokens(self._palette)
+        self._style = _INSTALLED_STYLE
         target.setStyleSheet(self.generate_stylesheet())
 
     def generate_stylesheet(self) -> str:
@@ -137,11 +263,34 @@ QScrollArea#SidebarScroll, QScrollArea#SidebarScroll > QWidget > QWidget {{
     border: none;
 }}
 
+QScrollArea#SidebarScroll QScrollBar:vertical {{
+    background: transparent;
+    width: 5px;
+    margin: 2px 0;
+}}
+
+QScrollArea#SidebarScroll QScrollBar::handle:vertical {{
+    background-color: {p.sidebar_border.hex()};
+    border-radius: 2px;
+    min-height: 24px;
+}}
+
+QScrollArea#SidebarScroll QScrollBar::handle:vertical:hover {{
+    background-color: {p.sidebar_text_muted.hex()};
+}}
+
+QScrollArea#SidebarScroll QScrollBar::add-line:vertical,
+QScrollArea#SidebarScroll QScrollBar::sub-line:vertical,
+QScrollArea#SidebarScroll QScrollBar::add-page:vertical,
+QScrollArea#SidebarScroll QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0px;
+}}
+
 QLabel#SidebarBrandTitle {{
     color: #F8FAFC;
     font-size: {t.size_lg}px;
     font-weight: {t.weight_bold};
-    letter-spacing: 0.2px;
     background: transparent;
 }}
 
@@ -155,14 +304,23 @@ QLabel#SidebarSectionLabel {{
     color: {p.sidebar_text_muted.hex()};
     font-size: 10px;
     font-weight: {t.weight_semibold};
-    padding: {s.sm}px {s.md}px {s.xs}px {s.md}px;
+    padding: {s.sm + 2}px {s.md}px {s.xs}px {s.md}px;
     background: transparent;
+}}
+
+QWidget#SidebarNavContainer, QWidget#SidebarDividerWrap {{
+    background-color: transparent;
+}}
+
+QFrame#SidebarDivider {{
+    background-color: {p.sidebar_border.hex()};
+    border: none;
 }}
 
 QPushButton#SidebarItem {{
     background-color: transparent;
     color: {p.sidebar_text.hex()};
-    border: none;
+    border: 1px solid transparent;
     border-left: 3px solid transparent;
     border-radius: {r.md}px;
     padding: 0 {s.md}px;
@@ -178,18 +336,57 @@ QPushButton#SidebarItem:hover {{
     color: #F8FAFC;
 }}
 
+QPushButton#SidebarItem:pressed {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+    color: #F8FAFC;
+}}
+
+QPushButton#SidebarItem:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 1px solid {p.sidebar_accent.hex()};
+    padding: 0 {s.md}px 0 {s.md + 2}px;
+}}
+
 QPushButton#SidebarItem[active="true"] {{
     background-color: {p.sidebar_active_bg.css_rgba()};
     color: {p.sidebar_active_text.hex()};
+    border: 1px solid transparent;
     border-left: 3px solid {p.sidebar_accent.hex()};
     border-top-left-radius: 0px;
     border-bottom-left-radius: 0px;
     font-weight: {t.weight_semibold};
 }}
 
+QPushButton#SidebarItem[active="true"]:hover {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+    color: {p.sidebar_active_text.hex()};
+}}
+
+QPushButton#SidebarItem[active="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 3px solid {p.sidebar_accent.hex()};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    padding: 0 {s.md}px;
+}}
+
 QPushButton#SidebarItem[collapsed="true"] {{
     text-align: center;
-    padding: 0;
+    padding: 0 3px 0 1px;
+}}
+
+QPushButton#SidebarItem[collapsed="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 1px solid {p.sidebar_accent.hex()};
+    padding: 0 3px 0 3px;
+}}
+
+QPushButton#SidebarItem[collapsed="true"][active="true"]:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
+    border-left: 3px solid {p.sidebar_accent.hex()};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    padding: 0 3px 0 1px;
 }}
 
 QPushButton#SidebarCollapseBtn {{
@@ -206,10 +403,20 @@ QPushButton#SidebarCollapseBtn {{
 
 QPushButton#SidebarCollapseBtn:hover {{
     background-color: {p.sidebar_hover_bg.hex()};
+    color: #F8FAFC;
+}}
+
+QPushButton#SidebarCollapseBtn:pressed {{
+    background-color: {p.sidebar_active_bg.css_rgba()};
+}}
+
+QPushButton#SidebarCollapseBtn:focus {{
+    border: 1px solid {p.sidebar_accent.hex()};
 }}
 
 QFrame#SidebarFooter {{
     background-color: transparent;
+    border: none;
     border-top: 1px solid {p.sidebar_border.hex()};
 }}
 
@@ -240,24 +447,6 @@ QLabel#BreadcrumbCurrent {{
     background: transparent;
 }}
 
-QPushButton#TopBarSearchBtn {{
-    background-color: {p.surface_sunken.hex()};
-    color: {p.text_secondary.hex()};
-    border: 1px solid {p.border_subtle.hex()};
-    border-radius: {r.md}px;
-    padding: 0 {s.md}px;
-    font-size: {t.size_sm}px;
-    text-align: left;
-    min-height: 32px;
-    max-height: 32px;
-}}
-
-QPushButton#TopBarSearchBtn:hover {{
-    border-color: {p.border.hex()};
-    color: {p.text_primary.hex()};
-    background-color: {p.surface_hover.hex()};
-}}
-
 QPushButton#TopBarIconBtn {{
     background-color: transparent;
     color: {p.text_secondary.hex()};
@@ -275,10 +464,34 @@ QPushButton#TopBarIconBtn:hover {{
     border-color: {p.border.hex()};
 }}
 
-QFrame#TopBarUserChip {{
+QPushButton#TopBarIconBtn:pressed {{
+    background-color: {p.surface_hover.hex()};
+}}
+
+QPushButton#TopBarIconBtn:focus {{
+    border: 2px solid {p.border_focus.hex()};
+}}
+
+QPushButton#TopBarUserBtn {{
     background-color: {p.surface_sunken.hex()};
     border: 1px solid {p.border_subtle.hex()};
     border-radius: {r.md}px;
+    padding: 0;
+    text-align: left;
+}}
+
+QPushButton#TopBarUserBtn:hover {{
+    background-color: {p.surface_hover.hex()};
+    border-color: {p.border.hex()};
+}}
+
+QPushButton#TopBarUserBtn:pressed {{
+    background-color: {p.surface_sunken.hex()};
+    border-color: {p.primary_border.hex()};
+}}
+
+QPushButton#TopBarUserBtn:focus {{
+    border: 2px solid {p.border_focus.hex()};
 }}
 
 QLabel#UserAvatar {{
@@ -309,14 +522,53 @@ QFrame#StatusBar, QWidget#StatusBar {{
     border-top: 1px solid {p.border_subtle.hex()};
 }}
 
-QLabel#StatusBarLabel {{
-    color: {p.text_tertiary.hex()};
-    font-size: {t.size_xs}px;
-    padding: 0 {s.xs}px;
+QLabel#StatusBarDot {{
     background: transparent;
 }}
 
-/* ── Page Header ── */
+QLabel#StatusBarSep {{
+    color: {p.border.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.xxs}px;
+    background: transparent;
+}}
+
+QLabel#StatusBarLabel {{
+    color: {p.text_tertiary.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.xxs}px;
+    background: transparent;
+}}
+
+QLabel#StatusBarLabel[tone="danger"] {{
+    color: {p.danger.hex()};
+    font-weight: {t.weight_semibold};
+}}
+
+QLabel#StatusBarTransient {{
+    color: {p.text_secondary.hex()};
+    font-size: {t.size_xs}px;
+    padding: 0 {s.md}px;
+    background: transparent;
+}}
+
+/* ── Page Container & Header ── */
+QWidget#PageContainer,
+QWidget#PageContainerContent,
+QScrollArea#PageContainerScroll,
+QScrollArea#PageContainerScroll > QWidget > QWidget {{
+    background-color: transparent;
+    border: none;
+}}
+
+QLabel#PageEyebrow {{
+    color: {p.text_tertiary.hex()};
+    font-size: 10px;
+    font-weight: {t.weight_semibold};
+    padding: 0;
+    background: transparent;
+}}
+
 QLabel#PageTitle {{
     color: {p.text_primary.hex()};
     font-size: {t.size_xl}px;
@@ -550,6 +802,87 @@ QLabel#BadgeNeutral {{
     font-weight: {t.weight_semibold};
 }}
 
+/* ── FinancialValue & RiskBadge (Phase D2) ── */
+QLabel#FinancialValue {{
+    color: {p.text_primary.hex()};
+    background: transparent;
+}}
+
+QLabel#FinancialValue[tone="success"] {{
+    color: {p.success.hex()};
+}}
+
+QLabel#FinancialValue[tone="danger"] {{
+    color: {p.danger.hex()};
+}}
+
+QLabel#FinancialValue[tone="neutral"] {{
+    color: {p.text_secondary.hex()};
+}}
+
+QLabel#FinancialValue[tone="muted"] {{
+    color: {p.text_tertiary.hex()};
+}}
+
+QFrame#RiskBadgeLow {{
+    background-color: {p.success_subtle.hex()};
+    border: 1px solid {p.success.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeLow QLabel#RiskBadgeText {{
+    color: {p.success.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeMedium {{
+    background-color: {p.warning_subtle.hex()};
+    border: 1px solid {p.warning.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeMedium QLabel#RiskBadgeText {{
+    color: {p.warning.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeHigh {{
+    background-color: {p.danger_subtle.hex()};
+    border: 1px solid {p.danger.with_alpha(90).css_rgba()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeHigh QLabel#RiskBadgeText {{
+    color: {p.danger.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QFrame#RiskBadgeNeutral {{
+    background-color: {p.surface_sunken.hex()};
+    border: 1px solid {p.border.hex()};
+    border-radius: {r.md}px;
+}}
+
+QFrame#RiskBadgeNeutral QLabel#RiskBadgeText {{
+    color: {p.text_secondary.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_semibold};
+    background: transparent;
+}}
+
+QLabel#DateRangeError {{
+    color: {p.danger.hex()};
+    font-size: {t.size_xs}px;
+    font-weight: {t.weight_medium};
+    background: transparent;
+}}
+
 /* ── Toast Notification ── */
 QFrame#ToastFrame {{
     background-color: {p.surface_elevated.hex()};
@@ -620,10 +953,10 @@ QSplitter::handle:vertical {{
 }}
 
 /* ── Inputs, Lists, Text Views & Selectors ── */
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QDateEdit {{
     background-color: {p.surface.hex()};
     color: {p.text_primary.hex()};
-    border: 1px solid {p.border.hex()};
+    border: 1px solid {p.border_control.hex()};
     border-radius: {r.md}px;
     padding: {s.xs}px {s.md}px;
     min-height: {c.height_md}px;
@@ -631,11 +964,11 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
     selection-color: {p.text_primary.hex()};
 }}
 
-QLineEdit:hover, QComboBox:hover {{
-    border-color: {p.text_tertiary.hex()};
+QLineEdit:hover, QComboBox:hover, QDateEdit:hover {{
+    border-color: {p.primary.hex()};
 }}
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QDateEdit:focus {{
     border: {FOCUS.width}px solid {p.border_focus.hex()};
 }}
 
@@ -643,10 +976,42 @@ QPushButton:focus {{
     border: {FOCUS.width}px solid {p.border_focus.hex()};
 }}
 
-QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled {{
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QDateEdit:disabled {{
     background-color: {p.surface_sunken.hex()};
     color: {p.text_disabled.hex()};
     border-color: {p.border_subtle.hex()};
+}}
+
+QDateEdit {{
+    padding: {s.xs}px 6px {s.xs}px {s.sm + 2}px;
+}}
+
+QDateEdit::drop-down {{
+    border: none;
+    width: 22px;
+}}
+
+QCalendarWidget QWidget {{
+    background-color: {p.surface_elevated.hex()};
+    color: {p.text_primary.hex()};
+}}
+
+QCalendarWidget QToolButton {{
+    color: {p.text_primary.hex()};
+    background-color: transparent;
+    border-radius: {r.sm}px;
+    padding: 4px 8px;
+}}
+
+QCalendarWidget QToolButton:hover {{
+    background-color: {p.surface_hover.hex()};
+}}
+
+QCalendarWidget QAbstractItemView:enabled {{
+    background-color: {p.surface.hex()};
+    color: {p.text_primary.hex()};
+    selection-background-color: {p.primary.hex()};
+    selection-color: {p.text_on_primary.hex()};
 }}
 
 QTextBrowser {{
@@ -706,17 +1071,8 @@ QCheckBox {{
     background: transparent;
 }}
 
-QCheckBox::indicator {{
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1px solid {p.border.hex()};
-    background-color: {p.surface.hex()};
-}}
-
-QCheckBox::indicator:checked {{
-    background-color: {p.primary.hex()};
-    border-color: {p.primary.hex()};
+QCheckBox:disabled {{
+    color: {p.text_disabled.hex()};
 }}
 
 /* ── Tables (Fixes Dark Mode white headers & corner button) ── */
@@ -809,6 +1165,17 @@ QMenu::item {{
 QMenu::item:selected {{
     background-color: {p.primary_subtle.hex()};
     color: {p.primary.hex()};
+}}
+
+QMenu::item:disabled {{
+    color: {p.text_secondary.hex()};
+    background-color: transparent;
+}}
+
+QMenu::separator {{
+    height: 1px;
+    background-color: {p.border_subtle.hex()};
+    margin: 4px 8px;
 }}
 
 QTabWidget::pane {{

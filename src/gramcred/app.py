@@ -72,7 +72,7 @@ def main() -> int:
         key_manager = KeyManager(config.data_dir / "keys", secret_store)
         if not key_manager.is_initialized:
             candidate_recovery_key = generate_recovery_key()
-            rec_dialog = RecoveryKeyDialog(candidate_recovery_key)
+            rec_dialog = RecoveryKeyDialog(candidate_recovery_key, palette=theme.palette)
             if rec_dialog.exec() != QDialog.DialogCode.Accepted:
                 logger.info("app.onboarding_cancelled")
                 return 0
@@ -141,6 +141,7 @@ def main() -> int:
                 services.auth,
                 device_id,
                 bootstrap_mode=bootstrap_mode,
+                palette=theme.palette,
             )
             if (
                 login_dialog.exec() != QDialog.DialogCode.Accepted
@@ -158,6 +159,7 @@ def main() -> int:
                 integrity.ok,
                 "" if integrity.ok else "Database integrity warning",
             )
+            window.notify_vault_save_status(True, "AES-256-GCM vault opened")
             window.show()
 
             logger.info("app.ready", encrypted=True)

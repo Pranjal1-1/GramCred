@@ -84,7 +84,7 @@ class ThemeEngine(QObject):
             # exposed by mypy's cross-platform typeshed view. Resolve it
             # dynamically so Linux CI can type-check this module while
             # preserving native Windows registry behavior.
-            winreg = cast(Any, import_module("winreg"))
+            winreg = cast("Any", import_module("winreg"))
             key = winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER,
                 r"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",

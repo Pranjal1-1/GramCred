@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "GramCred — Offline-first financial intelligence platform for rural micro-enterprises"
 readme = "README.md"
 requires-python = ">=3.12"
-license = {text = "Proprietary"}
+license = {text = "MIT"}
 authors = [
     {name = "Pranjal Pandey"},
 ]
